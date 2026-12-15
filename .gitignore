@@ -1,0 +1,22 @@
+.idea/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+outputs/*
+!outputs/.gitkeep
+models/**/*.pt
+models/**/*.pth
+models/**/*.onnx
+!models/printed_digit_cnn_dual_v4.pt
+!models/printed_digit_cnn_blur_v3.pt
+dataset/processed/
+dataset/external/sudoku_dataset/datasets/
+dataset/external/sudoku_dataset/outlines_sorted.csv
+dataset/sudoku_photos/
+lab-report/build_ch*/
+lab-report/chapter*_preview.png
+cd E大学研图像处理项目.txt
+

@@ -1,0 +1,30 @@
+\documentclass[tikz,border=8pt]{standalone}
+\usepackage{ctex}
+\usetikzlibrary{arrows.meta,positioning,fit}
+\begin{document}
+\begin{tikzpicture}[
+  font=\small,
+  stage/.style={draw=blue!55!black,rounded corners=5pt,fill=blue!5,
+    minimum width=8.2cm,minimum height=1.05cm,align=center,inner sep=5pt},
+  store/.style={draw=orange!70!black,rounded corners=5pt,fill=orange!7,
+    minimum width=3.15cm,minimum height=2.7cm,align=center,inner sep=7pt},
+  flow/.style={-{Latex[length=2.6mm]},thick,draw=blue!65!black},
+  record/.style={-{Latex[length=2.3mm]},densely dashed,draw=orange!70!black,thick}
+]
+\node[stage] (input) {图片读取与质量评估\\灰度、阈值、边缘等预处理};
+\node[stage,below=0.38cm of input] (board) {棋盘四边形检测与透视校正};
+\node[stage,below=0.38cm of board] (grid) {10×10 网格定位与 81 格切分};
+\node[stage,below=0.38cm of grid] (digit) {单格清理、空白判定\\模板匹配／双通道 CNN／逐格融合};
+\node[stage,below=0.38cm of digit] (logic) {行列宫约束检查与受限纠错\\数独求解及解数量判断};
+\node[stage,below=0.38cm of logic] (ui) {PyQt6 展示、逐格复核与结果导出};
+\draw[flow] (input) -- (board);
+\draw[flow] (board) -- (grid);
+\draw[flow] (grid) -- (digit);
+\draw[flow] (digit) -- (logic);
+\draw[flow] (logic) -- (ui);
+\node[store,right=0.75cm of digit] (artifact) {独立运行目录\\\vspace{3pt}阶段图与单格图\\识别／纠错／求解 JSON\\manifest.json};
+\draw[record] (board.east) -- ++(0.26,0) |- (artifact.north);
+\draw[record] (grid.east) -- (artifact.west);
+\draw[record] (logic.east) -- ++(0.26,0) |- (artifact.south);
+\end{tikzpicture}
+\end{document}

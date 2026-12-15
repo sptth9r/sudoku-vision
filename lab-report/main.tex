@@ -1,0 +1,65 @@
+%%
+% BIThesis 实验报告模板 The BIThesis Template for Experiment Report
+% This file has no copyright assigned and is placed in the Public Domain.
+% Compile with: xelatex -> biber -> xelatex -> xelatex
+%%
+
+% 请勿删除下面两行注释，以免影响编译。
+% !TeX program = xelatex
+% !BIB program = biber
+
+\documentclass[]{bitreport}
+
+% 将你的相关信息替换如下示例
+\BITSetup{
+  cover = {
+    % 在封面中载入有「北京理工大学校徽」的图片，如无必要请勿改动。
+    imagePath = { assets/bit_logo_with_text.pdf },
+    %% 使用以下参数来自定义封面日期
+    % date = {2022年5月9日}
+  },
+  info = {
+    % 想要删除某项封面信息，直接删除该项即可。
+    % 想要让某项封面信息留空（但是保留下划线），请传入空白符组成的字符串，如"{~}"。
+    % 如需要换行，则用 “\\” 符号分割。
+    title = {基于图像处理与约束推理的数独识别与求解系统},
+    school = {~},
+    major = {~},
+    class = {~},
+    studentId = {~},
+    author = {~},
+    supervisor = {~},
+  }
+}
+
+%% 参考文献
+\usepackage[style=gb7714-2015,backend=biber]{biblatex}
+% Required by `figure`.
+\usepackage{float,graphicx}
+\usepackage{tabularx}
+\usepackage{amsmath,amssymb}
+% bitreport formats captions as section-number--item-number; reset item counters per section.
+\makeatletter
+\@addtoreset{figure}{section}
+\@addtoreset{table}{section}
+\makeatother
+
+\addbibresource{misc/refs.bib}
+
+\begin{document}
+
+% 制作封面
+\MakeCover
+
+\input{chapters/01_intro}
+\input{chapters/02_system_design}
+\input{chapters/03_board_geometry}
+\input{chapters/04_grid_cells}
+\input{chapters/05_digit_recognition}
+\input{chapters/06_constraints_solver}
+\input{chapters/07_desktop_software}
+\input{chapters/08_experiments_analysis}
+
+\printbibliography[heading=bibliography,title=参考文献]
+
+\end{document}
