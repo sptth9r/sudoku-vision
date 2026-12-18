@@ -1,4 +1,4 @@
-"""Sudoku Vision desktop main window."""
+"""数独视觉桌面应用主窗口。"""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ SUPPORTED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
 
 
 class MainWindow(QMainWindow):
-    """First usable GUI around the verified command-line recognition pipeline."""
+    """基于已验证的命令行识别管线构建的桌面界面。"""
 
     def __init__(self) -> None:
         super().__init__()
@@ -855,12 +855,12 @@ class MainWindow(QMainWindow):
     def _append_log(self, message: str) -> None:
         self.log_output.append(message)
 
-    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt API
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:  # noqa: N802 - Qt 接口
         urls = event.mimeData().urls()
         if urls and Path(urls[0].toLocalFile()).suffix.lower() in SUPPORTED_EXTENSIONS:
             event.acceptProposedAction()
 
-    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 - Qt API
+    def dropEvent(self, event: QDropEvent) -> None:  # noqa: N802 - Qt 接口
         urls = event.mimeData().urls()
         if urls:
             self._load_input(Path(urls[0].toLocalFile()))

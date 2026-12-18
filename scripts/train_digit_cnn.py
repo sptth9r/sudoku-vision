@@ -1,4 +1,4 @@
-"""Train, calibrate, and evaluate the lightweight printed-digit CNN."""
+"""训练、校准并评估轻量印刷体数字 CNN。"""
 
 from __future__ import annotations
 
@@ -134,8 +134,8 @@ def main() -> int:
                 and source_value.shape[1] == 1
                 and target_value.shape[1] == 2
             ):
-                # Preserve the V3 binary filters while giving the new gray
-                # channel a smaller, non-zero initialization.
+                # 保留 V3 的二值通道卷积核，同时为新增灰度
+                # 通道赋予较小但非零的初始权重。
                 expanded = torch.zeros_like(target_value)
                 expanded[:, 0:1] = source_value * 0.25
                 expanded[:, 1:2] = source_value * 0.75

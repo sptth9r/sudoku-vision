@@ -1,4 +1,4 @@
-"""Evaluate a trained CNN with Top-K, rejection, and per-class metrics."""
+"""使用 Top-K、拒识和分类别指标评估训练后的 CNN。"""
 
 from __future__ import annotations
 

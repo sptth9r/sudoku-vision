@@ -1,4 +1,4 @@
-"""Evaluate a recognition JSON against image-level held-out labels."""
+"""用按原图留出的标签评估识别 JSON。"""
 
 from __future__ import annotations
 

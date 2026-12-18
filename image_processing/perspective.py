@@ -1,4 +1,4 @@
-"""Perspective rectification interface."""
+"""透视校正接口。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import cv2
 
 
 def order_corners(corners: np.ndarray) -> np.ndarray:
-    """Return corners as top-left, top-right, bottom-right, bottom-left."""
+    """按左上、右上、右下、左下的顺序返回角点。"""
     points = np.asarray(corners, dtype=np.float32)
     if points.shape != (4, 2):
         raise ValueError("corners 必须是形状为 (4, 2) 的数组")
@@ -35,7 +35,7 @@ def rectify_board(
     corners: np.ndarray,
     output_size: int = 900,
 ) -> np.ndarray:
-    """Warp a planar board into a square image using a homography."""
+    """使用单应性变换将平面棋盘映射为正方形图像。"""
     if not isinstance(image, np.ndarray):
         raise TypeError("image 必须是 NumPy 数组")
     if image.size == 0:
@@ -64,7 +64,7 @@ def compute_homography(
     corners: np.ndarray,
     output_size: int = 900,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Validate/order corners and compute the board-to-square homography."""
+    """验证并排序角点，计算棋盘到正方形的单应矩阵。"""
     if output_size <= 1:
         raise ValueError("output_size 必须大于 1")
     ordered = order_corners(corners)

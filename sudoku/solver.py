@@ -1,4 +1,4 @@
-"""Self-contained Sudoku solver with MRV and constraint propagation."""
+"""使用 MRV 与约束传播的独立数独求解器。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def _normalize(board: Iterable[Iterable[int | None]]) -> list[list[int]]:
 
 
 class SudokuSolver:
-    """Find up to ``max_solutions`` while preserving the input givens."""
+    """保留输入已知数字，最多搜索 ``max_solutions`` 个解。"""
 
     def solve(
         self,

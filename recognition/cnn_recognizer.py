@@ -1,4 +1,4 @@
-"""Lightweight PyTorch CNN for printed Sudoku digit recognition."""
+"""用于识别印刷体数独数字的轻量 PyTorch CNN。"""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ from recognition.template_matcher import canonicalize_glyph
 
 
 class LightweightDigitCNN(nn.Module):
-    """Small one- or two-channel classifier for printed digits 1-9."""
+    """用于分类印刷体数字 1 至 9 的单通道或双通道小型网络。"""
 
     def __init__(self, num_classes: int = 9, input_channels: int = 1) -> None:
         super().__init__()
@@ -73,7 +73,7 @@ def dual_images_to_tensor(
     binary_image: np.ndarray,
     input_size: int = 64,
 ) -> torch.Tensor:
-    """Canonicalize aligned grayscale/binary glyphs with one shared transform."""
+    """使用同一变换规范化对齐的灰度和二值字形。"""
     if gray_image.ndim == 3:
         gray_image = cv2.cvtColor(gray_image, cv2.COLOR_BGR2GRAY)
     if binary_image.ndim == 3:
@@ -135,7 +135,7 @@ def dual_images_to_tensor(
 
 
 class CNNPrintedDigitRecognizer:
-    """Load a trained CNN and expose the same score/recognize contract as templates."""
+    """加载训练好的 CNN，并提供与模板识别器一致的评分和识别接口。"""
 
     def __init__(self, config: CNNRecognitionConfig | None = None) -> None:
         self.config = config or CNNRecognitionConfig()

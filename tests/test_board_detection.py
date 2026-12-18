@@ -1,4 +1,4 @@
-"""Tests for contour geometry and Sudoku-grid validation."""
+"""轮廓几何和数独网格验证测试。"""
 
 import cv2
 import numpy as np
@@ -75,8 +75,8 @@ def test_debug_overlays_preserve_image_shape() -> None:
 
 def test_hough_fallback_handles_broken_border_and_clutter() -> None:
     board = _board(450)
-    # Break the four outer borders so contour approximation cannot rely on one
-    # closed board polygon while retaining long-line evidence.
+    # 切断四条外边界，使轮廓逼近无法依赖单个
+    # 闭合棋盘多边形，同时保留长直线证据。
     board[0:12, 170:280] = 245
     board[-12:, 170:280] = 245
     board[170:280, 0:12] = 245

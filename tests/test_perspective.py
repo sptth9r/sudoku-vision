@@ -1,4 +1,4 @@
-"""Tests for corner ordering, homography, and perspective rectification."""
+"""角点排序、单应矩阵和透视校正测试。"""
 
 import itertools
 

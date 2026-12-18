@@ -1,4 +1,4 @@
-"""Explainable row, column, and box constraint validation."""
+"""可解释的行、列与九宫格约束检查。"""
 
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def _unit_conflicts(
 
 
 def validate_board(board: Iterable[Iterable[int | None]]) -> BoardValidation:
-    """Return every duplicate-given conflict without solving empty cells."""
+    """返回所有已知数字的重复冲突，不求解空白格。"""
     matrix = _normalize_board(board)
     conflicts: list[ConstraintConflict] = []
     for row in range(9):

@@ -1,0 +1,296 @@
+\section{实验设计与结果分析}\label{ux5b9eux9a8cux8bbeux8ba1ux4e0eux7ed3ux679cux5206ux6790}
+
+为全面验证 \texttt{sudoku-vision} 在真实拍摄与不同退化条件下的端到端有效性，本章围绕\textbf{实验环境与数据集构建、几何校正与模糊子集评测、多模型识别消融与对比、典型案例可视化剖析}以及\textbf{失败模式与系统局限性}五个维度展开定量与定性分析。本章所有定量结果均严格来源于仓库内已保存的模型评估元数据（\texttt{models/\allowbreak{}*.\allowbreak{}evaluation.\allowbreak{}json}）、评测脚本（\texttt{scripts/\allowbreak{}evaluate\_\allowbreak{}pipeline\_\allowbreak{}geometry.\allowbreak{}py}、\texttt{scripts/\allowbreak{}evaluate\_\allowbreak{}blurry\_\allowbreak{}subset.\allowbreak{}py}）及实测运行记录，并在分析中明确区分离线单格评测、内部权重对照与端到端实测边界。
+
+\subsection{实验环境与数据集配置}\label{ux5b9eux9a8cux73afux5883ux4e0eux6570ux636eux96c6ux914dux7f6e}
+
+\subsubsection{软硬件实验环境}\label{ux8f6fux786cux4ef6ux5b9eux9a8cux73afux5883}
+
+系统在 Windows 桌面环境下的独立 \textbf{Python 3.11} 虚拟环境（\texttt{.\allowbreak{}venv}）中完成开发、训练与评测，核心依赖版本通过 \texttt{requirements.\allowbreak{}txt} 严格锁定（表 8-1）。得益于 \texttt{LightweightDigitCNN} 的紧凑四层卷积结构，V4 双通道模型仅在 CPU 上训练 8 个 epoch 即可收敛，满足普通课程实验主机无 GPU 复现的要求。
+
+\begin{longtable}[]{@{}p{0.260\linewidth}p{0.260\linewidth}p{0.260\linewidth}@{}}
+\caption{实验环境与核心依赖}\tabularnewline
+\toprule
+类别 & 核心依赖库与锁定版本 & 主要用途\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+类别 & 核心依赖库与锁定版本 & 主要用途\tabularnewline
+\midrule
+\endhead
+\textbf{图像处理与数值计算} & \texttt{opencv-contrib-python==5.\allowbreak{}0.\allowbreak{}0.\allowbreak{}93}、\texttt{numpy==2.\allowbreak{}4.\allowbreak{}6}、\texttt{Pillow==12.\allowbreak{}3.\allowbreak{}0} & 图像读写与 EXIF 校正、滤波/阈值/边缘、单应性变换、形态学与连通域分析\tabularnewline
+\textbf{深度学习与机器学习} & \texttt{torch==2.\allowbreak{}15.\allowbreak{}0}、\texttt{torchvision==0.\allowbreak{}29.\allowbreak{}2}、\texttt{scikit-learn==1.\allowbreak{}9.\allowbreak{}1} & 轻量 CNN 训练与温度校准推理、混淆矩阵与 Macro F1 评测\tabularnewline
+\textbf{桌面应用与可视化} & \texttt{PyQt6==6.\allowbreak{}12.\allowbreak{}0}、\texttt{matplotlib==3.\allowbreak{}11.\allowbreak{}2} & 交互式桌面软件、中间图与实验图表渲染\tabularnewline
+\textbf{自动化验证} & \texttt{pytest==9.\allowbreak{}2.\allowbreak{}0} & 单元测试与管线回归校验\tabularnewline
+\bottomrule
+\end{longtable}
+
+\subsubsection{多层次评测数据集体系}\label{ux591aux5c42ux6b21ux8bc4ux6d4bux6570ux636eux96c6ux4f53ux7cfb}
+
+为兼顾单格分类精度、几何定位鲁棒性与真实纸面拍摄泛化能力，实验构建了四类互补的数据集与测试子集（表 8-2）。其中，CNN 数据集严格遵循第 5 章确立的\textbf{``按来源原图先划后切''}原则与固定 \texttt{local\_\allowbreak{}inner\_\allowbreak{}threshold} 提取分支，杜绝同一棋盘数字跨训练/验证/测试集泄漏。
+
+\begin{longtable}[]{@{}p{0.260\linewidth}p{0.260\linewidth}p{0.260\linewidth}@{}}
+\caption{多层次评测数据集}\tabularnewline
+\toprule
+数据集 / 子集 & 样本规模与构成 & 主要评测目标\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+数据集 / 子集 & 样本规模与构成 & 主要评测目标\tabularnewline
+\midrule
+\endhead
+\textbf{官方 Sudoku Dataset V2（防泄漏划分）} & 原始 160 训练图 + 40 测试图；划出 10 张固定留出图并入测试集后形成 \textbf{120 训练图 / 30 验证图 / 50 独立测试图}，V4 双通道对应 \textbf{3473 训练数字 / 889 验证数字 / 1446 独立测试数字} & 离线定量评测 Base / V3 / V4 模型 Top-1、Top-3、Macro F1、拒识覆盖率与接纳准确率\tabularnewline
+\textbf{独立清晰测试集 \texttt{d8}} & 1 张清晰独立棋盘（含 \textbf{33 个}印刷数字），与提取 26 张模板的 \texttt{d1} 严格隔离 & 验证多模板匹配分支在未见清晰印刷棋盘上的泛化能力\tabularnewline
+\textbf{实拍纸质与端到端回归样本} & 实拍纸质样本 \textbf{\texttt{image1001}、\texttt{image1036}、\texttt{image1077}、\texttt{image1078}}，以及带 \texttt{.\allowbreak{}dat} 真值的端到端测试图（如 \texttt{image84}、\texttt{image174}、\texttt{image176}、\texttt{image1009}、\texttt{image122}、\texttt{image98}、\texttt{image44}、\texttt{image30}、\texttt{image1040}） & 检验完整管线（含透视、切格、识别、约束纠错与求解）的真实盘面还原率\tabularnewline
+\textbf{低编号模糊诊断子集与浅蓝截图集} & \texttt{image0}～\texttt{image199} 共 \textbf{144 张}（按 Laplacian 方差分为 \texttt{sharp} 2 张、\texttt{mild\_\allowbreak{}blur} 74 张、\texttt{severe\_\allowbreak{}blur} 68 张）；3 张浅蓝交替背景截图（94 数字、149 空白） & 评估几何/网格切分在不同模糊分桶下的瓶颈，以及空白格背景误报修复效果\tabularnewline
+\bottomrule
+\end{longtable}
+
+\subsection{几何校正与模糊子集分阶段评测}\label{ux51e0ux4f55ux6821ux6b63ux4e0eux6a21ux7ccaux5b50ux96c6ux5206ux9636ux6bb5ux8bc4ux6d4b}
+
+\subsubsection{自动化评测脚本与指标设计}\label{ux81eaux52a8ux5316ux8bc4ux6d4bux811aux672cux4e0eux6307ux6807ux8bbeux8ba1}
+
+为避免仅用最终盘面正确率掩盖前端图像处理故障，项目编写了两套分阶段评测脚本：
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{\texttt{scripts/\allowbreak{}evaluate\_\allowbreak{}pipeline\_\allowbreak{}geometry.\allowbreak{}py}}：将单次运行的 \texttt{manifest.\allowbreak{}json}、\texttt{recognition.\allowbreak{}json} 与外部四角真值（\texttt{outlines\_\allowbreak{}sorted.\allowbreak{}csv}）及 \texttt{.\allowbreak{}dat} 盘面真值对齐，输出几何指标------平均角点像素误差 \texttt{mean\_\allowbreak{}corner\_\allowbreak{}error\_\allowbreak{}px}、图像对角线归一化角点误差 \texttt{normalized\_\allowbreak{}corner\_\allowbreak{}error} 与凸四边形交并比 \texttt{polygon\_\allowbreak{}iou}，同时统计 \texttt{truth\_\allowbreak{}digits}、\texttt{correct}、\texttt{missed}、\texttt{wrong}、\texttt{false\_\allowbreak{}positive} 与整盘完全匹配 \texttt{exact\_\allowbreak{}matrix}。
+\item
+  \textbf{\texttt{scripts/\allowbreak{}evaluate\_\allowbreak{}blurry\_\allowbreak{}subset.\allowbreak{}py}}：面向低编号数据集（默认 \texttt{\textless{}=\ 199}），按灰度图 Laplacian 方差（\texttt{\textless{}15.0} 为 \texttt{severe\_\allowbreak{}blur}、\texttt{15.\allowbreak{}0～60.\allowbreak{}0} 为 \texttt{mild\_\allowbreak{}blur}、\texttt{\textgreater{}=60.0} 为 \texttt{sharp}）分桶统计棋盘检测通过数、网格检测通过数、数字召回率 \texttt{digit\_\allowbreak{}recall} 与预测精确率 \texttt{prediction\_\allowbreak{}precision}，并导出结构化 JSON 与 CSV 诊断表。
+\end{itemize}
+
+\subsubsection{模糊分桶分阶段表现与背景误报消融}\label{ux6a21ux7ccaux5206ux6876ux5206ux9636ux6bb5ux8868ux73b0ux4e0eux80ccux666fux8befux62a5ux6d88ux878d}
+
+在引入 V4 双通道 CNN 与逐格融合前，对低编号模糊子集的历史基线诊断快照（\texttt{blurry\_\allowbreak{}lt200\_\allowbreak{}gui\_\allowbreak{}latest.\allowbreak{}json}，144 张中已运行 18 张，其中 11 次为早期 \texttt{printed\_\allowbreak{}template}、1 次为 \texttt{printed\_\allowbreak{}cnn}）清晰暴露了管线各阶段的退化梯度：
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{前端几何定位表现相对稳健}：18 张已运行模糊样本中，\textbf{17 张（94.44\%）}通过棋盘检测与透视校正，\textbf{12 张（66.67\%）}通过严格的 10×10 网格质量门槛（\(\mathrm{CV}_d \le 0.20\) 且质量分 \(\ge 0.60\)）。
+\item
+  \textbf{模糊退化对早期模板识别冲击剧烈}：通过网格检测的 12 次运行共含 353 个真值数字，总召回率仅 \texttt{60.\allowbreak{}91\%}（215/353）、预测精确率 \texttt{72.\allowbreak{}64\%}（错读 71、漏写 67、空白误报 10），整盘完全一致率为 0。按模糊等级拆解后，\texttt{mild\_\allowbreak{}blur} 组（8 张、239 格）召回率为 \textbf{\texttt{74.\allowbreak{}06\%}}（177/239），而 \texttt{severe\_\allowbreak{}blur} 组（4 张、114 格）断崖式跌至 \textbf{\texttt{33.\allowbreak{}33\%}}（38/114）。这一分阶段证据直接确立了引入灰度+二值双通道 CNN 与质量感知融合的必要性。
+\end{itemize}
+
+此外，针对电子屏幕浅蓝交替宫格背景截图（\texttt{clear\ 162957}、\texttt{163055}、\texttt{163113}），项目开展了连通域与背景框过滤修复前后对照实验（表 8-3）。修复前，自适应二值化将浅蓝背景转为近封闭矩形前景，导致 149 个真实空白格中多达 \textbf{81 格}被误报为数字；引入前景极性统一与大面积贴边背景块剔除后，空白误报彻底清零（\texttt{0/\allowbreak{}149}），数字识别保持 \texttt{94/\allowbreak{}94} 全对，并在 10 张 \texttt{clear} 与 \texttt{perspective} 模板回归集中取得了 \texttt{298/\allowbreak{}306} 数字接受、\texttt{501/\allowbreak{}504} 正确判空（其余 3 格保守留为未知）及 \textbf{0 空白误报} 的稳定表现。
+
+\begin{longtable}[]{@{}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}@{}}
+\caption{浅蓝背景空白格修复效果}\tabularnewline
+\toprule
+浅蓝背景截图样本 & 真实数字 / 正确识别 & 真实空白格数 & 修复前正确空白 / 空白误报 & 修复后正确空白 / 空白误报\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+浅蓝背景截图样本 & 真实数字 / 正确识别 & 真实空白格数 & 修复前正确空白 / 空白误报 & 修复后正确空白 / 空白误报\tabularnewline
+\midrule
+\endhead
+\texttt{clear\ 162957} & 32 / 32 & 49 & 22 / \textbf{27} & 49 / \textbf{0}\tabularnewline
+\texttt{clear\ 163055} & 30 / 30 & 51 & 23 / \textbf{28} & 51 / \textbf{0}\tabularnewline
+\texttt{clear\ 163113} & 32 / 32 & 49 & 23 / \textbf{26} & 49 / \textbf{0}\tabularnewline
+\textbf{合计} & \textbf{94 / 94 (100\%)} & \textbf{149} & \textbf{68 / 81} & \textbf{149 / 0}\tabularnewline
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{低编号模糊子集分阶段通过率与背景修复前后空白误报对比图}\label{fig:8-1}
+\end{figure}
+
+\subsection{识别模式对比与消融实验}\label{ux8bc6ux522bux6a21ux5f0fux5bf9ux6bd4ux4e0eux6d88ux878dux5b9eux9a8c}
+
+\subsubsection{轻量 CNN 架构与双通道输入消融（Base vs.~Blur V3 vs.~Dual V4）}\label{ux8f7bux91cf-cnn-ux67b6ux6784ux4e0eux53ccux901aux9053ux8f93ux5165ux6d88ux878dbase-vs.blur-v3-vs.dual-v4}
+
+基于官方 Sudoku Dataset V2 防泄漏独立测试集与各模型保存的 \texttt{.\allowbreak{}evaluation.\allowbreak{}json} 评测记录，三个迭代版本的量化演进如表 8-4 所示（拒识门槛统一为 \texttt{min\_\allowbreak{}confidence\ =\ 0.\allowbreak{}65}、\texttt{min\_\allowbreak{}margin\ =\ 0.\allowbreak{}10}）。
+
+\begin{longtable}[]{@{}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}@{}}
+\caption{CNN 模型演进消融结果}\tabularnewline
+\toprule
+评测指标 & Base CNN（单通道） & Blur V3（单通道模糊增强） & Dual V4（灰度+二值双通道）\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+评测指标 & Base CNN（单通道） & Blur V3（单通道模糊增强） & Dual V4（灰度+二值双通道）\tabularnewline
+\midrule
+\endhead
+输入通道 / 训练轮数 & 1 通道 / 15 epochs & 1 通道 / 18 epochs & \textbf{2 通道}（由 V3 迁移 8 epochs）\tabularnewline
+测试样本数（独立原图） & 1276 & 1447 & 1446\tabularnewline
+温度校准参数 \(T\) & 1.15 & 0.90 & 1.075\tabularnewline
+\textbf{原始 Top-1 准确率} & 85.97\% & 86.32\% & \textbf{93.85\%}\tabularnewline
+\textbf{原始 Top-3 准确率} & 92.79\% & 94.13\% & \textbf{95.85\%}\tabularnewline
+测试集交叉熵 / Macro F1 & 0.5470 / 0.8661 & 0.4220 / 0.8634 & \textbf{0.1999 / 0.9380}\tabularnewline
+\textbf{拒识后覆盖率（Coverage）} & 78.84\%（1006/1276） & 80.03\%（1158/1447） & \textbf{90.87\%}（1314/1446）\tabularnewline
+\textbf{被接纳样本准确率（Accepted Acc）} & 96.12\% & 97.06\% & \textbf{99.77\%}\tabularnewline
+最弱数字类别 Recall / F1 & 数字 \texttt{8} Recall 67.90\% & 数字 \texttt{8} Recall 50.55\% & 数字 \texttt{8} Recall 升至 \textbf{93.41\%}（全类 F1 0.904～0.958）\tabularnewline
+\bottomrule
+\end{longtable}
+
+消融结果揭示了两项关键结论：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{单纯增加单通道模糊增强存在天花板}：Blur V3 虽将 Top-3 提升至 \texttt{94.\allowbreak{}13\%}，但单通道二值图在强模糊下笔画严重粘连，导致双孔数字 \texttt{8} 的召回率反降至 \texttt{50.\allowbreak{}55\%}（182 格中 40 格误分为 \texttt{5}、19 格误分为 \texttt{3}）。
+\item
+  \textbf{灰度+二值双通道带来决定性跃升}：Dual V4 保留了灰度通道的连续边缘梯度与阴影过渡信息，使原始 Top-1 暴涨 \textbf{+7.53 个百分点}至 \textbf{\texttt{93.\allowbreak{}85\%}}，数字 \texttt{8} 召回率恢复至 \texttt{93.\allowbreak{}41\%}；配合温度校准与双门限拒识后，在覆盖 \textbf{\texttt{90.\allowbreak{}87\%}} 样本的同时将接纳准确率推高至 \textbf{\texttt{99.\allowbreak{}77\%}}（1314 个被接纳数字中仅 3 格错误），极大减轻了后端约束纠错压力。
+\end{enumerate}
+
+\subsubsection{\texorpdfstring{模板匹配、CNN 与逐格融合（\texttt{fusion}）分组对比}{模板匹配、CNN 与逐格融合（fusion）分组对比}}\label{ux6a21ux677fux5339ux914dcnn-ux4e0eux9010ux683cux878dux5408fusionux5206ux7ec4ux5bf9ux6bd4}
+
+在参考外框提取的 1446 个单格（按图像质量分为清晰 491 格、轻度模糊 473 格、严重模糊 482 格）上，对 \texttt{template}、\texttt{Dual\ V4\ CNN} 与采用当前权重（\texttt{0.\allowbreak{}60/\allowbreak{}0.\allowbreak{}40}、\texttt{0.\allowbreak{}30/\allowbreak{}0.\allowbreak{}70}、\texttt{0.\allowbreak{}40/\allowbreak{}0.\allowbreak{}60}）的 \texttt{fusion} 进行内部对照（表 8-5；需说明该组 50 张来源图曾用于方法迭代与权重扫描，属内部对照而非独立盲测）。
+
+\begin{longtable}[]{@{}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}@{}}
+\caption{不同清晰度下的逐格融合结果}\tabularnewline
+\toprule
+图像清晰度分组 & 数字格数 & 模板权重 / CNN 权重 & Template Top-1 & Dual V4 CNN Top-1 & 逐格融合 Fusion Top-1\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+图像清晰度分组 & 数字格数 & 模板权重 / CNN 权重 & Template Top-1 & Dual V4 CNN Top-1 & 逐格融合 Fusion Top-1\tabularnewline
+\midrule
+\endhead
+\textbf{清晰（\texttt{sharp}）} & 491 & \texttt{0.\allowbreak{}60\ /\allowbreak{}\ 0.\allowbreak{}40} & 85.13\% & 84.52\% & \textbf{86.35\%}\tabularnewline
+\textbf{轻度模糊（\texttt{mild\_\allowbreak{}blur}）} & 473 & \texttt{0.\allowbreak{}30\ /\allowbreak{}\ 0.\allowbreak{}70} & 79.28\% & 99.37\% & \textbf{99.58\%}\tabularnewline
+\textbf{严重模糊（\texttt{severe\_\allowbreak{}blur}）} & 482 & \texttt{0.\allowbreak{}40\ /\allowbreak{}\ 0.\allowbreak{}60} & 55.81\% & \textbf{97.93\%} & \textbf{97.93\%}\tabularnewline
+\bottomrule
+\end{longtable}
+
+由表 8-5 可见，逐格融合在\textbf{清晰组}（\texttt{86.\allowbreak{}35\%}）与\textbf{轻度模糊组}（\texttt{99.\allowbreak{}58\%}）均超越任一单分支，在\textbf{严重模糊组}（\texttt{97.\allowbreak{}93\%}）稳守 CNN 上限，完全避免了纯模板匹配在严重模糊下的精度塌方（\texttt{55.\allowbreak{}81\%}）。相较于只能在整盘粒度二选一的整盘路由（\texttt{hybrid}），\texttt{fusion} 能够针对同一棋盘内不同区域的局部清晰度实现单元格级优势互补。
+
+\subsubsection{独立清晰集、实拍纸质样本与全流程端到端表现}\label{ux72ecux7acbux6e05ux6670ux96c6ux5b9eux62cdux7eb8ux8d28ux6837ux672cux4e0eux5168ux6d41ux7a0bux7aefux5230ux7aefux8868ux73b0}
+
+在未参与模板构建的独立清晰集 \texttt{d8} 与实拍纸质样本上，模板基线的逐图准确率验证了系统在自然纸面拍摄上的高可用性（表 8-6 上半部分）；而在启用 \texttt{printed\_\allowbreak{}cell\_\allowbreak{}fusion} 全自动管线的 10 张带 \texttt{.\allowbreak{}dat} 真值端到端测试图（3 张开发回归 + 7 张近期 GUI 实测）中，系统展现出极高的端到端完整还原能力，同时也如实暴露了剩余误差来源（表 8-6 下半部分）。
+
+\begin{longtable}[]{@{}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}@{}}
+\caption{独立样本的全流程评测}\tabularnewline
+\toprule
+评测类别 / 样本名称 & 图像质量 / 模式 & 初始识别矩阵（正确/真值） & 约束纠错后变化与整盘一致 & 求解状态\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+评测类别 / 样本名称 & 图像质量 / 模式 & 初始识别矩阵（正确/真值） & 约束纠错后变化与整盘一致 & 求解状态\tabularnewline
+\midrule
+\endhead
+\textbf{独立测试集 \texttt{d8}} & 清晰 / \texttt{template} & \textbf{30 / 33}（Top-3 \textbf{33 / 33}） & --- & ---\tabularnewline
+\textbf{纸质实拍 \texttt{image1001}} & 清晰 / \texttt{template} & \textbf{34 / 34}（100\%） & --- & ---\tabularnewline
+\textbf{纸质实拍 \texttt{image1036}} & 清晰 / \texttt{template} & \textbf{28 / 28}（100\%） & --- & ---\tabularnewline
+\textbf{纸质实拍 \texttt{image1077}} & 清晰 / \texttt{template} & \textbf{29 / 29}（100\%） & --- & ---\tabularnewline
+\textbf{纸质实拍 \texttt{image1078}} & 清晰 / \texttt{template} & \textbf{28 / 29}（Top-3 \textbf{29 / 29}） & --- & ---\tabularnewline
+\texttt{image84} / \texttt{image174}（回归） & 轻度模糊 / \texttt{fusion} & \textbf{26/26}、\textbf{27/27}（W0 M0 F0） & 保持不变，均整盘一致 & \texttt{unique}\tabularnewline
+\texttt{image176}（回归） & 严重模糊 / \texttt{fusion} & \textbf{32/34}（W0 M2 F0） & 约束确认 2 格 → \textbf{34/34}（一致） & \texttt{unique}\tabularnewline
+\texttt{image1009} / \texttt{image98}（GUI） & 清晰、轻度模糊 / \texttt{fusion} & \textbf{28/28}、\textbf{34/34}（W0 M0 F0） & 保持不变，均整盘一致 & \texttt{unique}\tabularnewline
+\texttt{image122}（GUI） & 轻度模糊 / \texttt{fusion} & \textbf{24/26}（W0 M2 F0） & 约束确认 2 格 → \textbf{26/26}（一致） & \texttt{unique}\tabularnewline
+\texttt{image44}（GUI） & 严重模糊 / \texttt{fusion} & \textbf{29/30}（W1 M0 F0） & 无直接冲突未改，保留 1 错读 & \texttt{multiple}\tabularnewline
+\texttt{image30}（GUI） & 严重模糊 / \texttt{fusion} & \textbf{26/30}（W1 M3 F0） & 确认 1 格 → 27/30（仍 W1 M2） & \texttt{multiple}\tabularnewline
+\texttt{image1078} / \texttt{image1040}（GUI） & 清晰 / \texttt{fusion} & \textbf{29/29}、\textbf{28/28}（W0 M0 F0） & 2 个真空格被约束误填（F2，不一致） & \texttt{unique}\tabularnewline
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{CNN 模型演进消融与不同清晰度下三模式 Top-1 对比双子图}\label{fig:8-2}
+\end{figure}
+
+\subsection{典型案例可视化分析}\label{ux5178ux578bux6848ux4f8bux53efux89c6ux5316ux5206ux6790}
+
+为直观呈现传统图像处理、双通道识别与约束纠错的端到端协同效果，本节选取两类极具代表性的实测样本进行全流程对照剖析：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{案例一：清晰/轻度模糊基准样本（\texttt{image84} 与 \texttt{image1009}）}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  在 \texttt{06\_\allowbreak{}board\_\allowbreak{}candidates.\allowbreak{}png} 与 \texttt{07\_\allowbreak{}detected\_\allowbreak{}corners.\allowbreak{}png} 中，主路径轮廓逼近结合内部网格联合评分一次锁定棋盘四角；经 \texttt{08\_\allowbreak{}rectified\_\allowbreak{}color.\allowbreak{}png} 透视校正至 900×900 正视图后，四源多尺度网格检测精准贴合 10×10 边界（\texttt{15\_\allowbreak{}grid\_\allowbreak{}overlay.\allowbreak{}png}），显式掩膜去线（\texttt{17\_\allowbreak{}grid\_\allowbreak{}removed\_\allowbreak{}binary.\allowbreak{}png}）完整分离网格线与数字笔画。\texttt{fusion} 模式在清晰图下发挥模板主导优势（\texttt{0.\allowbreak{}60/\allowbreak{}0.\allowbreak{}40}），初始识别矩阵即实现 \texttt{28/\allowbreak{}28}（\texttt{image1009}）与 \texttt{26/\allowbreak{}26}（\texttt{image84}）零误差，约束模块无冲突直通，MRV 求解器毫秒级输出唯一解。
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{1}
+\tightlist
+\item
+  \textbf{案例二：严重模糊与约束确认协同样本（\texttt{image176} 与 \texttt{image122}）}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  在严重模糊样本 \texttt{image176} 上，Laplacian 质量评估自动判定为 \texttt{severe\_\allowbreak{}blur} 并触发前端降核（3×3 高斯）与单格 6 路增强二值择优；下游 \texttt{fusion} 自动切换权重为 \texttt{0.\allowbreak{}40/\allowbreak{}0.\allowbreak{}60} 并将 CNN 阈值放宽至 \texttt{0.\allowbreak{}60}，准确识别出 \textbf{32/34} 个给定数字，同时将 2 个笔画严重发虚的单元格保守保留为黄色 \texttt{unknown}（未盲目猜数，也未误清为空格）。随后第 6 章第二阶段约束确认对这 2 个未知格的 Top-3 候选执行 \texttt{max\_\allowbreak{}solutions\ =\ 1} 可解性筛选，发现二者各自恰好仅有 1 个可行候选，遂依次确认补全为 \textbf{34/34} 整盘一致并求得唯一解（\texttt{image122} 亦经相同机制由 \texttt{24/\allowbreak{}26} 补齐至 \texttt{26/\allowbreak{}26}）。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{典型基准样本（image84 / image1009）与严重模糊协同样本（image176）全流水线对比图}\label{fig:8-3}
+\end{figure}
+
+\subsection{失败案例与局限性分析}\label{ux5931ux8d25ux6848ux4f8bux4e0eux5c40ux9650ux6027ux5206ux6790}
+
+尽管系统在绝大多数清晰、轻度模糊及部分严重模糊样本上实现了高精度闭环求解，但通过系统性回溯失败与异常运行记录，仍可清晰识别出当前实现的四类核心局限：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{极端失焦模糊引发的不可逆笔画丢失与隐蔽错读（\texttt{image30}、\texttt{image44}）}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  在极端模糊样本 \texttt{image30} 中，失焦叠加局部二值化导致部分数字仅残存零星像素，初始识别产生 1 个错读与 3 个漏写（W1、M3）；即便约束模块正确确认 1 个未知格，仍残余 W1、M2。更值得关注的是 \texttt{image44}（29/30，W1）：该误读数字恰好未与同行、同列或同宫现有给定数字形成直接重复冲突，因此第一阶段直接冲突纠错不会触发，最终盘面在含错前提下仍落入多解（\texttt{multiple}）。这表明\textbf{逻辑约束只能拦截``违反规则的错''，无法在前端笔画完全坍塌时替代人工复核}。
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{1}
+\tightlist
+\item
+  \textbf{真实空白格误判为 \texttt{unknown} 引发的约束确认语义越界（\texttt{image1078}、\texttt{image1040}）}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  在近期 GUI 实测中，\texttt{image1078}（29/29）与 \texttt{image1040}（28/28）的原始融合识别矩阵均已与真值 100\% 一致，但个别纸面存在轻微污渍或阴影残影的\textbf{真实空白格}在前处理阶段被标为含候选的黄色 \texttt{unknown}；进入第二阶段约束确认后，模块发现其 Top-3 候选中恰好有 1 个数字满足全局可解性，于是将其写入 \texttt{corrected\_\allowbreak{}matrix}（\texttt{image1078} 第 6 行第 3、5 列；\texttt{image1040} 第 1 行第 9 列、第 8 行第 6 列，各 F2）。虽然填入数字本身属于原题唯一解的一部分，但在语义上将\textbf{求解答案}错当成了\textbf{原题给定数字}。根本原因在于空白/噪声前置判定与第二阶段约束确认之间缺乏``空白先验概率门槛''。
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{2}
+\tightlist
+\item
+  \textbf{复杂背景、强反光与大面积遮挡导致的棋盘检测失效（\texttt{79808ab4.\allowbreak{}.\allowbreak{}.\allowbreak{}}）}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  在存在大面积镜面反光、严重纸页折曲或棋盘外框被手指/物体大段遮挡的图像中，轮廓主路径与霍夫长直线备用路径均无法构造出通过内部 10×10 网格联合评分（\(S_{\text{grid}} \ge 0.45,\ C \ge 0.60\)）的四边形。系统按``宁缺毋滥''原则返回 \texttt{board\_\allowbreak{}detection\_\allowbreak{}failed} 终止，而不静默输出错误裁剪区域。
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{3}
+\tightlist
+\item
+  \textbf{印刷体限定与极端形变边界}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  当前 26 张基准模板与 Dual V4 CNN 均严格面向\textbf{印刷体数字}构建；面对风格多变、连笔或大倾角的手写数独数字，以及非平面严重曲面弯曲书页，本版本尚未提供专门的曲面展开（Dewarping）与手写体识别分支，留待后续版本持续迭代。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{典型失败与边界案例诊断图集}\label{fig:8-4}
+\end{figure}

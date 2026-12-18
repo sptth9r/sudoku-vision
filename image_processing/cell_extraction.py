@@ -1,4 +1,4 @@
-"""Extract and visualize 81 row-major Sudoku cells."""
+"""按行优先顺序提取并可视化 81 个数独单元格。"""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ def extract_cells(
     grid_geometry: GridGeometry,
     config: GridConfig | None = None,
 ) -> list[CellImage]:
-    """Extract 81 row-major cells using detected local grid coordinates."""
+    """依据检测到的局部网格坐标按行优先顺序提取 81 格。"""
     config = config or GridConfig()
     if not grid_geometry.detected:
         reason = grid_geometry.diagnostics.get("failure_reason", "网格未通过质量验证")
@@ -32,7 +32,7 @@ def extract_cells(
     vertical_widths = grid_geometry.diagnostics["vertical"].get("widths", [1] * 10)
 
     def safe_margin(cell_extent: int, detected_line_width: int | float) -> int:
-        """Use measured line width without allowing a broad shadow to erase a cell."""
+        """参考实测线宽裁剪，同时避免大片阴影吞没单元格。"""
         fixed = int(round(cell_extent * config.inner_margin_ratio))
         maximum = max(fixed, int(round(cell_extent * config.max_line_margin_ratio)))
         measured = int(np.ceil(float(detected_line_width) / 2.0)) + 2
@@ -53,10 +53,10 @@ def extract_cells(
             top_margin = safe_margin(cell_height, horizontal_widths[row])
             bottom_margin = safe_margin(cell_height, horizontal_widths[row + 1])
 
-            # A grid projection can merge a real line with a broad page shadow.
-            # If both capped margins would still leave too little evidence,
-            # retry with the stable fixed-ratio crop instead of returning a
-            # narrow strip that the blank detector cannot recover from.
+            # 网格投影可能将真实线条与大范围纸面阴影合并。
+            # 若两侧边距即使受限仍导致剩余有效区域过小，
+            # 就改用稳定的固定比例裁剪，避免返回
+            # 空白格检测器无法处理的狭窄图条。
             minimum_inner_width = max(
                 1,
                 int(round(cell_width * config.min_inner_size_ratio)),
@@ -92,7 +92,7 @@ def extract_cells(
 
 
 def build_cells_montage(cells: list[CellImage], tile_size: int = 100) -> np.ndarray:
-    """Build a labeled 9-by-9 contact sheet for visual QA."""
+    """生成带标记的 9×9 拼图以便人工检查。"""
     if len(cells) != 81:
         raise ValueError("单元格总览需要恰好81格")
     montage = np.full((tile_size * 9, tile_size * 9, 3), 245, dtype=np.uint8)

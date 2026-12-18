@@ -1,4 +1,4 @@
-"""Select diverse, clean templates for one printed digit from training glyphs."""
+"""从训练字形中为指定印刷体数字挑选多样且干净的模板。"""
 
 from __future__ import annotations
 

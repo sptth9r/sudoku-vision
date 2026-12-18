@@ -1,4 +1,4 @@
-"""Data contracts shared by image-processing modules."""
+"""图像处理模块共用的数据结构约定。"""
 
 from __future__ import annotations
 
@@ -15,20 +15,20 @@ PointArray = NDArray[np.float32]
 
 @dataclass
 class BoardDetection:
-    """Result of locating a Sudoku board in the input image."""
+    """在输入图像中定位数独棋盘的结果。"""
 
     corners: PointArray | None
     confidence: float
     detected: bool
     diagnostics: dict[str, Any] = field(default_factory=dict)
-    # Ranked candidates are kept in memory for downstream full-resolution
-    # grid validation.  They are serialized separately in diagnostics.
+    # 排序后的候选保存在内存中，供下游全分辨率
+    # 网格验证使用，并单独写入诊断信息。
     candidate_corners: list[PointArray] = field(default_factory=list, repr=False)
 
 
 @dataclass
 class GridGeometry:
-    """Detected positions of the ten horizontal and vertical grid boundaries."""
+    """检测到的十条水平及十条垂直网格边界位置。"""
 
     horizontal_lines: NDArray[np.int32]
     vertical_lines: NDArray[np.int32]
@@ -41,7 +41,7 @@ class GridGeometry:
 
 @dataclass
 class CellImage:
-    """One cell crop and its stable row/column identity."""
+    """单元格裁剪图及其稳定的行列标识。"""
 
     row: int
     col: int
@@ -54,7 +54,7 @@ class CellImage:
 
 @dataclass
 class CellAnalysis:
-    """Pre-recognition evidence for blank, digit candidate, or unknown state."""
+    """用于判定空白、数字候选或未知状态的识别前证据。"""
 
     row: int
     col: int
@@ -73,7 +73,7 @@ class CellAnalysis:
 
 @dataclass(frozen=True)
 class RecognitionCandidate:
-    """One printed-digit hypothesis with an uncalibrated similarity score."""
+    """一个印刷体数字假设及其未经校准的相似度分数。"""
 
     digit: int
     confidence: float
@@ -82,7 +82,7 @@ class RecognitionCandidate:
 
 @dataclass
 class CellRecognition:
-    """Recognition result kept separate from Sudoku constraint reasoning."""
+    """与数独约束推理分离保存的识别结果。"""
 
     row: int
     col: int

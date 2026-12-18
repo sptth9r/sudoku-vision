@@ -1,4 +1,4 @@
-"""Interpretable multi-template recognition for printed Sudoku digits."""
+"""使用可解释的多模板方法识别印刷体数独数字。"""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class _Template:
 
 
 def _describe_topology(image: np.ndarray) -> tuple[int, tuple[float, ...]]:
-    """Return significant hole count and normalized vertical hole positions."""
+    """返回显著孔洞数量及归一化的纵向孔洞位置。"""
     contours, hierarchy = cv2.findContours(image, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
     if hierarchy is None:
         return 0, ()
@@ -65,7 +65,7 @@ def canonicalize_glyph(
     size: int = 64,
     extent: int = 52,
 ) -> np.ndarray:
-    """Crop foreground, preserve aspect ratio, and center it on a square canvas."""
+    """裁剪前景、保持宽高比，并将其居中放入方形画布。"""
     if not isinstance(image, np.ndarray) or image.size == 0:
         raise ValueError("数字图像不能为空")
     if image.ndim == 3:
@@ -97,7 +97,7 @@ def canonicalize_glyph(
 
 
 class PrintedTemplateRecognizer:
-    """Recognize printed digits with multiple labeled bitmap templates."""
+    """使用多个带标签的位图模板识别印刷体数字。"""
 
     def __init__(self, config: TemplateMatchingConfig | None = None) -> None:
         self.config = config or TemplateMatchingConfig()
@@ -281,7 +281,7 @@ def recognize_board(
     analyses: list[CellAnalysis],
     recognizer: PrintedTemplateRecognizer,
 ) -> tuple[list[CellRecognition], int, dict[str, float]]:
-    """Select board orientation by aggregate template evidence, then recognize cells."""
+    """根据模板证据总分选择棋盘方向，再逐格识别。"""
     if len(analyses) != 81:
         raise ValueError("整盘识别需要恰好81个单元格")
     digit_cells = [item for item in analyses if item.state == "digit_candidate"]
@@ -365,7 +365,7 @@ def build_recognition_map(
     recognitions: list[CellRecognition],
     tile_size: int = 80,
 ) -> np.ndarray:
-    """Render recognized digits, blanks, unknowns, and similarity scores."""
+    """绘制已识别数字、空白格、未知格和相似度分数。"""
     if len(recognitions) != 81:
         raise ValueError("识别图需要恰好81格")
     canvas = np.full((tile_size * 9, tile_size * 9, 3), 255, dtype=np.uint8)

@@ -1,8 +1,8 @@
-"""Build a fixed stage-by-stage report for low-numbered Sudoku Dataset images.
+"""为 Sudoku Dataset 中低编号图像生成固定的分阶段报告。
 
-The evaluator never chooses crops or rotations from ground-truth labels.  It
-joins the original image/``.dat`` pair with the latest saved pipeline run and
-reports failures separately for board detection, grid detection, and OCR.
+评估器不会依据真值标签挑选裁剪或旋转方式。它
+将原图及其 ``.dat`` 文件与最近一次保存的管线运行结果关联，
+并分别报告棋盘检测、网格检测和数字识别失败情况。
 """
 
 from __future__ import annotations

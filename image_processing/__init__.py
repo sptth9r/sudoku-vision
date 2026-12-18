@@ -1,2 +1,2 @@
-"""Traditional image-processing stages for Sudoku Vision."""
+"""数独视觉系统的传统图像处理阶段。"""
 

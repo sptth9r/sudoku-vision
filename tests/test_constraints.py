@@ -1,4 +1,4 @@
-"""Tests for explainable Sudoku conflict validation."""
+"""可解释数独冲突验证测试。"""
 
 import pytest
 

@@ -1,4 +1,4 @@
-"""Visual diagnostics for recognition constraint correction."""
+"""识别约束纠错的可视化诊断。"""
 
 from __future__ import annotations
 

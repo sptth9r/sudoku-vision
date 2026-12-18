@@ -1,4 +1,4 @@
-"""Tests for reversible user corrections layered over recognition."""
+"""识别结果上可撤销人工修改的测试。"""
 
 from sudoku.manual_correction import ManualCorrectionSession
 

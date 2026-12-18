@@ -1,4 +1,4 @@
-"""User-authored Sudoku recognition corrections kept separate from automation."""
+"""单独保存用户对数独识别结果的人工修改。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ def _matrix_copy(matrix: list[list[int | None]]) -> list[list[int]]:
 
 
 class ManualCorrectionSession:
-    """Maintain reversible user edits on top of the automatic result."""
+    """在自动识别结果上维护可撤销的用户修改。"""
 
     def __init__(
         self,

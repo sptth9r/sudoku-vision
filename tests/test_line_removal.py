@@ -1,4 +1,4 @@
-"""Tests for explicit Sudoku grid-line suppression."""
+"""显式数独网格线抑制测试。"""
 
 import cv2
 import numpy as np

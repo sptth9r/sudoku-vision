@@ -1,4 +1,4 @@
-"""Component-based blank, digit-candidate, and unknown cell analysis."""
+"""基于连通域分析空白格、数字候选格和未知格。"""
 
 from __future__ import annotations
 
@@ -25,11 +25,11 @@ def _binary_variants(cell_image: np.ndarray) -> list[tuple[str, np.ndarray]]:
     unique = np.unique(gray)
     if len(unique) <= 2 and set(int(value) for value in unique).issubset({0, 255}):
         binary = gray.copy()
-        # Upstream sources use both polarities: local thresholding produces
-        # white glyphs on black, while the global grid mask can retain a
-        # white cell background with black glyphs.  Treat the minority tone
-        # as foreground so a white blank cell is not interpreted as one huge
-        # digit component.
+        # 上游单格来源存在两种极性：局部阈值化生成
+        # 黑底白字，而全局网格掩膜可能保留
+        # 白底黑字。将占比较少的颜色视为
+        # 前景，避免把白色空白格误判为一个巨大的
+        # 数字连通域。
         if np.count_nonzero(binary) > binary.size * 0.5:
             binary = cv2.bitwise_not(binary)
         return [("binary_input", binary)]
@@ -111,7 +111,7 @@ def _select_binary_variant(
     config: CellProcessingConfig,
     cell_image: np.ndarray,
 ) -> tuple[str, np.ndarray]:
-    """Prefer a centered digit-sized component, not simply more foreground."""
+    """优先选择居中且尺寸符合数字的连通域，而非仅比较前景面积。"""
     if cell_image.ndim == 2:
         source_gray = cell_image
     elif cell_image.shape[2] == 3:
@@ -135,9 +135,9 @@ def _select_binary_variant(
                 plausible.append(component)
         return plausible, height, width
 
-    # Preserve the established path on sharp cells.  Blurry cells compare all
-    # variants because an apparently plausible blob may already have merged
-    # distinct strokes.
+    # 清晰单元格沿用既有路径；模糊单元格比较全部
+    # 候选版本，因为表面合理的连通块可能已经合并了
+    # 原本分离的笔画。
     base_components, _, _ = plausible_components(variants[0][1])
     cell_laplacian = float(cv2.Laplacian(source_gray, cv2.CV_64F).var())
     if base_components and cell_laplacian >= config.blurred_cell_laplacian_threshold:
@@ -339,7 +339,7 @@ def _normalize_gray_digit(
     bbox: tuple[int, int, int, int],
     config: CellProcessingConfig,
 ) -> np.ndarray:
-    """Preserve grayscale stroke evidence using the binary crop geometry."""
+    """利用二值图的裁剪位置保留灰度笔画证据。"""
     gray = _as_gray(gray_reference)
     if gray.shape != cleaned.shape:
         gray = cv2.resize(
@@ -356,9 +356,9 @@ def _normalize_gray_digit(
     gray_crop = gray[y0:y1, x0:x1]
     mask_crop = cleaned[y0:y1, x0:x1]
 
-    # Convert dark ink on a light page into white-on-black while subtracting
-    # the local paper/screen background.  A dilated binary mask retains the
-    # antialiased stroke boundary but suppresses unrelated cell texture.
+    # 扣除纸张或屏幕的局部背景，将浅底深色墨迹转为黑底白字。
+    # 膨胀后的二值掩膜保留抗锯齿笔画边缘，
+    # 同时抑制无关的单元格纹理。
     inverted = 255.0 - gray_crop.astype(np.float32)
     background_level = float(np.percentile(inverted, 25.0))
     ink = np.clip(inverted - background_level, 0.0, None)
@@ -403,7 +403,7 @@ def analyze_cell(
     config: CellProcessingConfig | None = None,
     gray_reference: np.ndarray | None = None,
 ) -> CellAnalysis:
-    """Classify pre-recognition evidence without guessing a digit identity."""
+    """在不猜测数字类别的前提下判定识别前的单格状态。"""
     config = config or CellProcessingConfig()
     variants = _binary_variants(cell_image)
     binary_variant, binary = _select_binary_variant(variants, config, cell_image)
@@ -514,7 +514,7 @@ def analyze_cell(
 
 
 def build_cell_state_map(analyses: list[CellAnalysis], tile_size: int = 80) -> np.ndarray:
-    """Visualize blank/digit/unknown decisions without implying OCR results."""
+    """可视化空白、数字候选与未知判定，不暗示 OCR 结果。"""
     if len(analyses) != 81:
         raise ValueError("状态图需要恰好81个分析结果")
     colors = {

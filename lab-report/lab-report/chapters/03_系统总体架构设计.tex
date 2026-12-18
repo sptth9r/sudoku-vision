@@ -1,0 +1,125 @@
+\section{系统总体架构设计}\label{ux7cfbux7edfux603bux4f53ux67b6ux6784ux8bbeux8ba1}
+
+\subsection{分层流水线总体架构}\label{ux5206ux5c42ux6d41ux6c34ux7ebfux603bux4f53ux67b6ux6784}
+
+为兼顾图像处理算法实验的可复现性、模块间的低耦合性以及最终桌面软件的交互体验，本系统采用\textbf{分层流水线（Layered Pipeline）架构}。系统将核心算法处理与用户交互界面彻底分离：命令行入口（\texttt{main.\allowbreak{}py}）与 PyQt6 桌面应用（\texttt{gui\_\allowbreak{}main.\allowbreak{}py} → \texttt{app/\allowbreak{}application.\allowbreak{}py} → \texttt{ui/\allowbreak{}}）共同调用同一套核心处理管线函数 \texttt{process\_\allowbreak{}image()}，确保命令行批量评测与桌面端单图交互在算法行为和输出结果上完全一致。
+
+在桌面端运行模式下，界面主线程仅负责图像展示、参数配置与交互事件响应，耗时的图像处理、神经网络推理与求解任务均交由 \texttt{ui/\allowbreak{}workers.\allowbreak{}py} 中的后台工作对象异步执行，从而避免界面阻塞。与此同时，基础设施层（\texttt{core/\allowbreak{}}）提供统一的参数校验、强类型数据模型、异常管理与运行产物持久化能力，使每个阶段的输入、输出及诊断信息均可追溯。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/3-1.jpeg}
+\refstepcounter{figure}\label{fig:3-1}
+% 原图已包含编号与图注：系统分层架构与模块依赖图
+\end{figure}
+
+\subsection{核心功能模块划分与职责边界}\label{ux6838ux5fc3ux529fux80fdux6a21ux5757ux5212ux5206ux4e0eux804cux8d23ux8fb9ux754c}
+
+依据仓库的实际代码组织，系统划分为六大功能板块，各模块的目录位置、关键源码文件及输入输出职责如表 3-1 所示。
+
+\begin{longtable}[]{@{}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}@{}}
+\caption{核心功能模块职责与数据接口}\tabularnewline
+\toprule
+功能板块 & 对应目录 / 文件 & 关键源码文件 & 核心职责 & 主要输入与输出\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+功能板块 & 对应目录 / 文件 & 关键源码文件 & 核心职责 & 主要输入与输出\tabularnewline
+\midrule
+\endhead
+\textbf{图像处理层} & \texttt{image\_\allowbreak{}processing/\allowbreak{}} & \texttt{image\_\allowbreak{}io.\allowbreak{}py}、\texttt{preprocessing.\allowbreak{}py}、\texttt{board\_\allowbreak{}detection.\allowbreak{}py}、\texttt{perspective.\allowbreak{}py}、\texttt{grid\_\allowbreak{}detection.\allowbreak{}py}、\texttt{line\_\allowbreak{}removal.\allowbreak{}py}、\texttt{cell\_\allowbreak{}extraction.\allowbreak{}py} & 图像读取与 EXIF 校正、灰度/滤波/阈值/边缘预处理、棋盘四边形与霍夫备用检测、透视校正、10×10 网格定位、显式掩膜去线与 81 格切分 & 输入：原始图像路径输出：\texttt{BoardDetection}、900×900 正视图、\texttt{GridGeometry}、81 格 \texttt{CellImage} 与 \texttt{CellAnalysis}\tabularnewline
+\textbf{数字识别层} & \texttt{recognition/\allowbreak{}} & \texttt{blank\_\allowbreak{}detector.\allowbreak{}py}、\texttt{template\_\allowbreak{}matcher.\allowbreak{}py}、\texttt{cnn\_\allowbreak{}recognizer.\allowbreak{}py}、\texttt{cnn\_\allowbreak{}dataset.\allowbreak{}py}、\texttt{fusion\_\allowbreak{}recognizer.\allowbreak{}py} & 空白格与前景分析、印刷体多模板匹配、灰度+二值双通道轻量 CNN 推理、整盘路由（\texttt{hybrid}）与模糊感知逐格融合（\texttt{fusion}） & 输入：81 格规范化图像与质量指标输出：81 格 \texttt{CellRecognition}（状态、Top-3 候选及置信度）与 \texttt{recognition.\allowbreak{}json}\tabularnewline
+\textbf{数独逻辑层} & \texttt{sudoku/\allowbreak{}} & \texttt{constraints.\allowbreak{}py}、\texttt{corrector.\allowbreak{}py}、\texttt{manual\_\allowbreak{}correction.\allowbreak{}py}、\texttt{solver.\allowbreak{}py}、\texttt{visualization.\allowbreak{}py} & 行/列/宫唯一性检查、基于 Top-K 候选的保守纠错、人工修正盘面独立管理、MRV 回溯求解及纠错/盘面可视化渲染 & 输入：\texttt{recognition.\allowbreak{}json} 或人工修正盘面输出：\texttt{correction.\allowbreak{}json}、\texttt{manual\_\allowbreak{}correction.\allowbreak{}json}、\texttt{solution.\allowbreak{}json} 及状态叠加图\tabularnewline
+\textbf{基础设施层} & \texttt{core/\allowbreak{}} & \texttt{config.\allowbreak{}py}、\texttt{data\_\allowbreak{}models.\allowbreak{}py}、\texttt{artifacts.\allowbreak{}py}、\texttt{exceptions.\allowbreak{}py}、\texttt{logging\_\allowbreak{}config.\allowbreak{}py} & 不可变分层配置与合法性校验、跨模块强类型数据模型定义、运行目录与 JSON/图像产物统一归档、日志与异常处理 & 输入：运行参数与中间结果输出：\texttt{PipelineConfig}、内存数据对象、\texttt{manifest.\allowbreak{}json} 及完整运行目录\tabularnewline
+\textbf{交互界面层} & \texttt{app/\allowbreak{}}、\texttt{ui/\allowbreak{}} & \texttt{application.\allowbreak{}py}、\texttt{main\_\allowbreak{}window.\allowbreak{}py}、\texttt{workers.\allowbreak{}py}、\texttt{widgets/\allowbreak{}image\_\allowbreak{}viewer.\allowbreak{}py}、\texttt{widgets/\allowbreak{}sudoku\_\allowbreak{}board.\allowbreak{}py} & PyQt6 应用启动与全局样式配置、后台非阻塞任务调度、阶段中间图缩放浏览、盘面交互编辑与 JSON 导出 & 输入：用户选图、识别模式切换与人工修订操作输出：实时可视化视图、\texttt{manual\_\allowbreak{}correction.\allowbreak{}json} 与导出文件\tabularnewline
+\textbf{管线入口层} & 根目录入口 & \texttt{main.\allowbreak{}py}、\texttt{gui\_\allowbreak{}main.\allowbreak{}py}、\texttt{启动数独识别.\allowbreak{}bat} & 解析 CLI 参数（识别器、模型路径、设备、输出尺寸等）、串联全流程编排函数 \texttt{process\_\allowbreak{}image()}、提供桌面端一键启动 & 输入：命令行参数或桌面启动事件输出：一次完整运行的输出目录路径或桌面应用窗口\tabularnewline
+\bottomrule
+\end{longtable}
+
+这种划分确立了一条清晰的架构边界：\textbf{视觉感知层（\texttt{image\_\allowbreak{}processing/\allowbreak{}} 与 \texttt{recognition/\allowbreak{}}）只负责如实提取结构与概率证据，绝不越权利用数独规则强行篡改识别标签；逻辑推理层（\texttt{sudoku/\allowbreak{}}）则只面向结构化的盘面矩阵与候选分布工作，不直接耦合底层图像像素或具体分类器类型。}
+
+\subsection{端到端数据流与核心数据结构设计}\label{ux7aefux5230ux7aefux6570ux636eux6d41ux4e0eux6838ux5fc3ux6570ux636eux7ed3ux6784ux8bbeux8ba1}
+
+\subsubsection{七阶段端到端执行流水线}\label{ux4e03ux9636ux6bb5ux7aefux5230ux7aefux6267ux884cux6d41ux6c34ux7ebf}
+
+系统的核心编排逻辑集中在 \texttt{main.\allowbreak{}py} 的 \texttt{process\_\allowbreak{}image()} 函数中，一次完整执行依次流经七个阶段：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{图像读取与初始预处理}：调用 \texttt{read\_\allowbreak{}image()} 完成中文路径兼容读取与 EXIF 方向修正，经 \texttt{preprocess\_\allowbreak{}image()} 生成灰度图、高斯平滑图、自适应阈值图、Otsu 二值图及 Canny 边缘图，并计算初始图像质量指标写入 \texttt{quality\_\allowbreak{}metrics.\allowbreak{}json}。
+\item
+  \textbf{棋盘定位与全分辨率网格证据验证}：调用 \texttt{detect\_\allowbreak{}sudoku\_\allowbreak{}board()} 生成候选棋盘四边形（结合轮廓评分与霍夫长直线备用检测），随后由 \texttt{\_\allowbreak{}validate\_\allowbreak{}board\_\allowbreak{}candidates()} 对候选四边形逐一执行透视校正并调用网格检测器进行内部网格证据核验，选出最优四角点。
+\item
+  \textbf{单应性计算与透视校正}：调用 \texttt{compute\_\allowbreak{}homography()} 与 \texttt{rectify\_\allowbreak{}board()} 将棋盘映射为标准 900×900 正视图，并执行二次预处理，持久化 \texttt{homography.\allowbreak{}json} 并补充校正后图像质量指标。
+\item
+  \textbf{10×10 网格检测与 81 格切分}：调用 \texttt{detect\_\allowbreak{}grid\_\allowbreak{}lines()} 提取 10 条横线与 10 条竖线，经 \texttt{extract\_\allowbreak{}cells()} 按固定行列索引 \((r, c)\) 切分出原始格与内缩格图像。
+\item
+  \textbf{显式去线与单元格分析}：调用 \texttt{remove\_\allowbreak{}grid\_\allowbreak{}lines()} 消除网格线干扰，通过 \texttt{analyze\_\allowbreak{}cell()} 完成连通域过滤、空白格判定、前景归一化（同时输出二值归一化图与灰度归一化图）。
+\item
+  \textbf{多模式数字识别}：依据配置参数 \texttt{recognition\_\allowbreak{}mode}（支持 \texttt{template}、\texttt{cnn}、\texttt{hybrid}、\texttt{fusion} 四种模式）对 81 个单元格进行识别与方向一致性评估，生成包含正式矩阵 \texttt{matrix}、暂定矩阵 \texttt{tentative\_\allowbreak{}matrix}、逐格候选与诊断信息的 \texttt{recognition.\allowbreak{}json}。
+\item
+  \textbf{约束纠错、求解与清单归档}：调用 \texttt{SudokuErrorCorrector.\allowbreak{}correct()} 输出 \texttt{correction.\allowbreak{}json} 与约束纠错可视化图；将纠错后的 \(9\times 9\) 矩阵传入 \texttt{SudokuSolver.\allowbreak{}solve()} 得到 \texttt{solution.\allowbreak{}json}；最后更新 \texttt{manifest.\allowbreak{}json} 状态为 \texttt{sudoku\_\allowbreak{}solution\_\allowbreak{}complete}。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/3-2.jpeg}
+\refstepcounter{figure}\label{fig:3-2}
+% 原图已包含编号与图注：端到端数据流与核心对象流转框图
+\end{figure}
+
+\subsubsection{核心数据模型与配置契约}\label{ux6838ux5fc3ux6570ux636eux6a21ux578bux4e0eux914dux7f6eux5951ux7ea6}
+
+系统在 \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} 中基于 Python \texttt{@dataclass} 定义了 6 个核心内存数据结构，并在 \texttt{core/\allowbreak{}config.\allowbreak{}py} 中定义了分层不可变配置体系（表 3-2），从而消除模块间松散字典传参带来的隐式错误。
+
+\begin{longtable}[]{@{}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}@{}}
+\caption{核心数据结构与配置契约}\tabularnewline
+\toprule
+数据结构 / 配置类 & 所属文件 & 关键字段 & 架构作用\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+数据结构 / 配置类 & 所属文件 & 关键字段 & 架构作用\tabularnewline
+\midrule
+\endhead
+\texttt{BoardDetection} & \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} & \texttt{corners}、\texttt{confidence}、\texttt{detected}、\texttt{diagnostics}、\texttt{candidate\_\allowbreak{}corners} & 封装棋盘四角点、置信度、备选四边形列表与检测诊断信息\tabularnewline
+\texttt{GridGeometry} & \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} & \texttt{horizontal\_\allowbreak{}lines}、\texttt{vertical\_\allowbreak{}lines}、\texttt{confidence}、\texttt{detected}、\texttt{horizontal\_\allowbreak{}mask}、\texttt{vertical\_\allowbreak{}mask}、\texttt{diagnostics} & 描述 10×10 网格线坐标及显式横纵网格掩膜，供切格与去线共享\tabularnewline
+\texttt{CellImage} & \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} & \texttt{row}、\texttt{col}、\texttt{image}、\texttt{raw\_\allowbreak{}image}、\texttt{bounds}、\texttt{inner\_\allowbreak{}bounds}、\texttt{is\_\allowbreak{}blank\_\allowbreak{}candidate} & 记录单个网格的行列索引、原始/内缩图像与像素边界\tabularnewline
+\texttt{CellAnalysis} & \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} & \texttt{state}、\texttt{is\_\allowbreak{}blank}、\texttt{blank\_\allowbreak{}confidence}、\texttt{foreground\_\allowbreak{}ratio}、\texttt{largest\_\allowbreak{}component\_\allowbreak{}ratio}、\texttt{component\_\allowbreak{}count}、\texttt{cleaned\_\allowbreak{}image}、\texttt{normalized\_\allowbreak{}image}、\texttt{normalized\_\allowbreak{}gray\_\allowbreak{}image}、\texttt{digit\_\allowbreak{}bbox} & 承载去线后的单格统计特征及供模板/CNN 消费的二值与灰度双归一化图\tabularnewline
+\texttt{RecognitionCandidate} & \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} & \texttt{digit}、\texttt{confidence}、\texttt{template\_\allowbreak{}name}（不可变 \texttt{frozen=True}） & 标准化表示单条 Top-K 识别候选及其来源\tabularnewline
+\texttt{CellRecognition} & \texttt{core/\allowbreak{}data\_\allowbreak{}models.\allowbreak{}py} & \texttt{row}、\texttt{col}、\texttt{is\_\allowbreak{}blank}、\texttt{state}、\texttt{candidates}、\texttt{predicted\_\allowbreak{}digit}、\texttt{recognition\_\allowbreak{}mode}、\texttt{image\_\allowbreak{}index}、\texttt{diagnostics} & 统一表达单格的``状态（空白/已识别/未知）+ 候选列表''识别接口\tabularnewline
+\texttt{PipelineConfig} & \texttt{core/\allowbreak{}config.\allowbreak{}py} & 聚合 \texttt{PathConfig}、\texttt{PreprocessingConfig}、\texttt{BoardConfig}、\texttt{GridConfig}、\texttt{CellProcessingConfig}、\texttt{TemplateMatchingConfig}、\texttt{CNNRecognitionConfig}、\texttt{CorrectionConfig} & 集中管理并校验全流程超参数与路径，保证 CLI 与 GUI 运行参数严格一致\tabularnewline
+\bottomrule
+\end{longtable}
+
+在识别与求解的衔接契约上，\texttt{recognition.\allowbreak{}json} 刻意区分了\textbf{正式识别矩阵（\texttt{matrix}）与}暂定矩阵（\texttt{tentative\_\allowbreak{}matrix}）：置信度不足的未知格在 \texttt{matrix} 中保持未确认状态，但允许在 \texttt{tentative\_\allowbreak{}matrix} 与 \texttt{cells{[}{]}.candidates} 中保留 Top-3 暂定建议及来源说明（\texttt{suggestion\_\allowbreak{}source}），既防止低置信度误识污染正式盘面，又为下游受限纠错与桌面端人工复核提供决策依据。
+
+\subsection{运行产物组织与全流程可追溯机制}\label{ux8fd0ux884cux4ea7ux7269ux7ec4ux7ec7ux4e0eux5168ux6d41ux7a0bux53efux8ffdux6eafux673aux5236}
+
+图像处理流水线的调试与定量评估高度依赖中间状态的可视化与结构化留痕。系统通过 \texttt{core/\allowbreak{}artifacts.\allowbreak{}py} 中的 \texttt{ArtifactStore} 类统一管理每次运行的输出目录，路径遵循 \texttt{outputs/\textless{}安全化图片名\textgreater{}/\textless{}运行ID\textgreater{}/} 规范（其中运行 ID 采用 \texttt{\%Y\%m\%d\_\allowbreak{}\%H\%M\%S\_\allowbreak{}\%f} 微秒级时间戳，避免多次实验相互覆盖），并自动维护汇总索引文件 \texttt{manifest.\allowbreak{}json}。单次完整运行生成的核心产物清单如表 3-3 所示。
+
+\begin{longtable}[]{@{}p{0.260\linewidth}p{0.260\linewidth}p{0.260\linewidth}@{}}
+\caption{运行产物清单}\tabularnewline
+\toprule
+产物类别 & 具体文件名 / 子目录 & 对应处理阶段与用途\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+产物类别 & 具体文件名 / 子目录 & 对应处理阶段与用途\tabularnewline
+\midrule
+\endhead
+\textbf{预处理与棋盘定位图} & \texttt{00\_\allowbreak{}original.\allowbreak{}png} \textasciitilde{} \texttt{05\_\allowbreak{}edges.\allowbreak{}png}、\texttt{06\_\allowbreak{}hough\_\allowbreak{}lines.\allowbreak{}png}、\texttt{06\_\allowbreak{}board\_\allowbreak{}candidates.\allowbreak{}png}、\texttt{07\_\allowbreak{}detected\_\allowbreak{}corners.\allowbreak{}png} & 记录原图、灰度/滤波/阈值/边缘图、霍夫直线、候选四边形及最终角点\tabularnewline
+\textbf{透视校正与网格图} & \texttt{08\_\allowbreak{}rectified\_\allowbreak{}color.\allowbreak{}png} \textasciitilde{} \texttt{11\_\allowbreak{}rectified\_\allowbreak{}edges.\allowbreak{}png}、\texttt{12\_\allowbreak{}horizontal\_\allowbreak{}lines.\allowbreak{}png} \textasciitilde{} \texttt{15\_\allowbreak{}grid\_\allowbreak{}overlay.\allowbreak{}png}、\texttt{16\_\allowbreak{}cells\_\allowbreak{}montage.\allowbreak{}png} & 展示 900×900 透视校正结果、横纵网格线叠加效果及 81 格切分拼图\tabularnewline
+\textbf{去线与识别状态图} & \texttt{17\_\allowbreak{}grid\_\allowbreak{}removed\_\allowbreak{}binary.\allowbreak{}png}、\texttt{19\_\allowbreak{}cleaned\_\allowbreak{}cells\_\allowbreak{}montage.\allowbreak{}png} \textasciitilde{} \texttt{21\_\allowbreak{}cell\_\allowbreak{}state\_\allowbreak{}map.\allowbreak{}png}、\texttt{23\_\allowbreak{}constraint\_\allowbreak{}correction\_\allowbreak{}map.\allowbreak{}png} & 展示整盘去线二值图、清洗归一化拼图、单元格空白/未知状态图及约束纠错标注图\tabularnewline
+\textbf{单元格分级图像目录} & \texttt{cells/\allowbreak{}raw/\allowbreak{}}、\texttt{cells/\allowbreak{}inner/\allowbreak{}}、\texttt{cells/\allowbreak{}cleaned/\allowbreak{}}、\texttt{cells/\allowbreak{}normalized/\allowbreak{}}、\texttt{cells/\allowbreak{}grayscale/\allowbreak{}} & 按阶段保存 81 个单元格的原始切块、内缩块、去线块、二值归一化图与灰度归一化图\tabularnewline
+\textbf{结构化 JSON 协议} & \texttt{homography.\allowbreak{}json}、\texttt{quality\_\allowbreak{}metrics.\allowbreak{}json}、\texttt{recognition.\allowbreak{}json}、\texttt{correction.\allowbreak{}json}、\texttt{manual\_\allowbreak{}correction.\allowbreak{}json}、\texttt{solution.\allowbreak{}json}、\texttt{manifest.\allowbreak{}json} & 分别记录单应性矩阵、模糊质量指标、识别矩阵与 Top-3 候选、自动纠错日志、人工修订记录、求解状态及全流程产物清单\tabularnewline
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{单次完整运行生成的关键阶段中间图序列示例}\label{fig:3-3}
+\end{figure}

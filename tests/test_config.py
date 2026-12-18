@@ -1,4 +1,4 @@
-"""Tests for validated prototype configuration."""
+"""原型配置校验测试。"""
 
 import pytest
 

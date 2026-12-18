@@ -1,1 +1,1 @@
-"""Desktop application package for Sudoku Vision."""
+"""数独视觉桌面应用模块。"""

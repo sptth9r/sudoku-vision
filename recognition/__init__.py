@@ -1,2 +1,2 @@
-"""Digit-region preparation and future recognizer implementations."""
+"""数字区域预处理与识别器实现模块。"""
 

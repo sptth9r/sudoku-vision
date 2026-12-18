@@ -1,4 +1,4 @@
-"""Convenient desktop entry point: python gui_main.py."""
+"""桌面应用入口，可通过 python gui_main.py 启动。"""
 
 from app.application import main
 

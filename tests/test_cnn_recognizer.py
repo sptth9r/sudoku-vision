@@ -1,4 +1,4 @@
-"""Tests for the optional lightweight PyTorch recognition branch."""
+"""可选轻量 PyTorch 识别分支测试。"""
 
 from pathlib import Path
 

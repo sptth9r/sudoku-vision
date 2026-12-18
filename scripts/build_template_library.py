@@ -1,4 +1,4 @@
-"""Build a reproducible printed-digit template library from a labeled run."""
+"""根据已标注的运行结果构建可复现的印刷体数字模板库。"""
 
 from __future__ import annotations
 

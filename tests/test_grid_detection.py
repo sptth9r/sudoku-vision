@@ -1,4 +1,4 @@
-"""Tests for grid localization and row-major cell extraction."""
+"""网格定位和按行优先提取单元格测试。"""
 
 import cv2
 import numpy as np

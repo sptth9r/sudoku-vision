@@ -1,1 +1,1 @@
-"""Reusable Sudoku Vision widgets."""
+"""数独视觉应用的可复用控件。"""

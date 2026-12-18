@@ -1,4 +1,4 @@
-"""Regression tests for Chinese-path image I/O."""
+"""中文路径图像读写回归测试。"""
 
 from pathlib import Path
 

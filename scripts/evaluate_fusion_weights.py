@@ -1,4 +1,4 @@
-"""Evaluate per-cell template/CNN weights by source-image blur class."""
+"""按原图模糊等级评估逐格模板与 CNN 的融合权重。"""
 
 from __future__ import annotations
 

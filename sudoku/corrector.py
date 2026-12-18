@@ -1,4 +1,4 @@
-"""Confidence-aware correction of conflicting recognized Sudoku givens."""
+"""根据置信度纠正存在冲突的数独已知数字。"""
 
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ def _copy_matrix(matrix: list[list[int | None]]) -> list[list[int]]:
 
 
 class SudokuErrorCorrector:
-    """Change only conflicting, sufficiently uncertain recognized cells."""
+    """仅修改有冲突且置信度不足的已识别格。"""
 
     def __init__(self, config: CorrectionConfig | None = None) -> None:
         self.config = config or CorrectionConfig()
@@ -128,8 +128,8 @@ class SudokuErrorCorrector:
             for option in mutable[(row, col)]:
                 matrix[row][col] = option.digit
                 partial = validate_board(matrix)
-                # Conflicts involving cells that are still mutable may disappear
-                # later. Conflicts involving only fixed/processed cells cannot.
+                # 涉及仍可修改单元格的冲突可能在后续消失；
+                # 只涉及固定或已处理单元格的冲突则不会。
                 remaining = set(positions[index + 1 :])
                 if any(
                     not any(cell in remaining for cell in conflict.cells)
@@ -216,7 +216,7 @@ class SudokuErrorCorrector:
         recognition: dict[str, Any],
         result: dict[str, Any],
     ) -> dict[str, Any]:
-        """Accept an unknown digit only when constraints leave one viable Top-K choice."""
+        """仅当约束使 Top-K 候选剩下唯一可行数字时接纳未知格。"""
         cells = [
             cell
             for cell in recognition.get("cells", [])
@@ -324,8 +324,8 @@ class SudokuErrorCorrector:
             if not uniquely_viable:
                 break
 
-            # Apply one decision and re-evaluate the rest. This prevents two
-            # independently valid choices from becoming mutually inconsistent.
+            # 每次只应用一个决策，再重新评估剩余单元格，避免两个
+            # 单独看来有效的选择最终彼此冲突。
             _, position, option, review = max(
                 uniquely_viable,
                 key=lambda item: (item[0], -item[1][0], -item[1][1]),
@@ -353,8 +353,8 @@ class SudokuErrorCorrector:
             result.setdefault("changes", []).append(change)
             section["accepted_cells"].append({**review, **change})
 
-        # The last pass without a unique choice was evaluated against the final
-        # matrix, so its reviews can be reused without repeating solver calls.
+        # 最后一轮未得到唯一选择时，所用的已是最终
+        # 盘面，因此可复用审查结果而无须再次调用求解器。
         remaining_reviews = [
             latest_reviews[position]
             for position in sorted(pending)
@@ -395,7 +395,7 @@ class SudokuErrorCorrector:
         return result
 
     def correct(self, recognition: dict[str, Any]) -> dict[str, Any]:
-        """Correct conflicting digits, then conservatively confirm unknown candidates."""
+        """先纠正冲突数字，再保守确认未知格候选。"""
         result = self._correct_recognized_conflicts(recognition)
         result["method"] = "top_k_conflict_and_tentative_constraint_correction"
         return self._correct_tentative_unknowns(recognition, result)

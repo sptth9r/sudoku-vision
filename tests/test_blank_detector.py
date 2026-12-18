@@ -1,4 +1,4 @@
-"""Tests for pre-recognition cell-state analysis."""
+"""识别前单元格状态分析测试。"""
 
 import cv2
 import numpy as np

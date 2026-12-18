@@ -1,4 +1,4 @@
-"""Extract leakage-safe printed-digit crops from the official Sudoku V2 data."""
+"""从官方 Sudoku V2 数据中提取避免数据泄漏的印刷体数字图块。"""
 
 from __future__ import annotations
 
@@ -150,13 +150,13 @@ def select_alignment(
     labels: np.ndarray,
     variants: dict[str, list],
 ) -> tuple[str, np.ndarray, int, dict[str, float]]:
-    """Align labels to the fixed inference-like local-cell source.
+    """将标签对齐到固定且接近推理时分布的局部单格来源。
 
-    Earlier revisions selected whichever preprocessing source best matched the
-    ground-truth occupancy.  That made validation optimistic and trained the
-    CNN on a different source distribution from difficult real inference.
-    Label rotation is retained only to handle the few physically rotated
-    boards; the crop source itself is never chosen using labels.
+    早期版本根据真值占用情况挑选最匹配的预处理来源，
+    这会高估验证效果，也使 CNN 的训练数据
+    与困难样本的真实推理来源分布不同。
+    标签旋转仅用于处理少数物理旋转的棋盘；
+    裁剪来源本身绝不依据标签挑选。
     """
     scores: dict[str, float] = {}
     source_name = "local_inner_threshold"

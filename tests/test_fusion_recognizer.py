@@ -1,4 +1,4 @@
-"""Tests for per-cell template/CNN evidence fusion."""
+"""逐格模板与 CNN 证据融合测试。"""
 
 from core.data_models import CellRecognition, RecognitionCandidate
 from recognition.fusion_recognizer import fuse_recognition_boards

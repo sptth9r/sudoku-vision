@@ -1,4 +1,4 @@
-"""Interactive 9x9 board for recognized Sudoku cells."""
+"""用于展示识别结果的交互式 9×9 数独盘面。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QWidget
 
 
 class SudokuBoardWidget(QWidget):
-    """Render blank, recognized, and unknown cells with Sudoku boundaries."""
+    """绘制空白格、已识别格和未知格及数独边界。"""
 
     cell_selected = pyqtSignal(int, int)
 
@@ -26,7 +26,7 @@ class SudokuBoardWidget(QWidget):
         self.setMinimumSize(320, 320)
         self.setToolTip("单击格子查看原图、归一化图和 Top-3 候选")
 
-    def sizeHint(self) -> QSize:  # noqa: N802 - Qt API
+    def sizeHint(self) -> QSize:  # noqa: N802 - Qt 接口
         return QSize(430, 430)
 
     def clear_board(self) -> None:
@@ -53,7 +53,7 @@ class SudokuBoardWidget(QWidget):
         self.update()
 
     def set_manual_correction(self, payload: dict[str, Any]) -> None:
-        """Overlay user edits and their current constraint conflicts."""
+        """叠加用户修改及当前的约束冲突。"""
         self._manual_edits = {
             (int(edit["row"]), int(edit["col"])): edit
             for edit in payload.get("edits", [])
@@ -73,7 +73,7 @@ class SudokuBoardWidget(QWidget):
         self.update()
 
     def set_correction(self, payload: dict[str, Any]) -> None:
-        """Overlay correction results without mutating recognition payloads."""
+        """叠加纠错结果，不修改原始识别数据。"""
         self._correction_changes.clear()
         self._solution_values.clear()
         self._conflict_cells = {
@@ -90,7 +90,7 @@ class SudokuBoardWidget(QWidget):
         self.update()
 
     def set_solution(self, payload: dict[str, Any]) -> None:
-        """Show the selected valid solution while preserving the input givens."""
+        """保留题目已知数字并显示选定的有效解。"""
         self._solution_values.clear()
         solutions = payload.get("solutions") or []
         selected = payload.get("selected_solution_index", 0)
@@ -138,7 +138,7 @@ class SudokuBoardWidget(QWidget):
         top = (self.height() - side) / 2
         return left, top, side
 
-    def paintEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def paintEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         del event
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -221,7 +221,7 @@ class SudokuBoardWidget(QWidget):
             painter.drawLine(QPoint(int(left + offset), int(top)), QPoint(int(left + offset), int(top + side)))
             painter.drawLine(QPoint(int(left), int(top + offset)), QPoint(int(left + side), int(top + offset)))
 
-    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt API
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802 - Qt 接口
         if event.button() != Qt.MouseButton.LeftButton:
             return
         left, top, side = self._board_rect()

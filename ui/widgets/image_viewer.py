@@ -1,4 +1,4 @@
-"""Zoomable image viewer used by the desktop application."""
+"""桌面应用使用的可缩放图像查看器。"""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from PyQt6.QtWidgets import QGraphicsPixmapItem, QGraphicsScene, QGraphicsView
 
 
 class ImageViewer(QGraphicsView):
-    """Display one image with fit-to-window, zoom, and drag support."""
+    """显示单张图像，支持适应窗口、缩放和拖动。"""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -61,14 +61,14 @@ class ImageViewer(QGraphicsView):
             Qt.AspectRatioMode.KeepAspectRatio,
         )
 
-    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt API
+    def wheelEvent(self, event: QWheelEvent) -> None:  # noqa: N802 - Qt 接口
         if self._pixmap_item.pixmap().isNull():
             return
         factor = 1.18 if event.angleDelta().y() > 0 else 1 / 1.18
         self.scale(factor, factor)
         self._fit_on_resize = False
 
-    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt API
+    def resizeEvent(self, event) -> None:  # noqa: N802 - Qt 接口
         super().resizeEvent(event)
         if self._fit_on_resize:
             self.fit_image()

@@ -1,4 +1,4 @@
-"""Persist reproducible intermediate artifacts for each pipeline run."""
+"""保存每次管线运行中可复现的中间产物。"""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def _safe_name(value: str) -> str:
 
 @dataclass
 class ArtifactStore:
-    """Own the output directory and manifest for one processing attempt."""
+    """管理一次处理任务的输出目录和清单。"""
 
     run_dir: Path
     manifest: dict[str, Any] = field(default_factory=dict)
@@ -41,7 +41,7 @@ class ArtifactStore:
         return path
 
     def save_json(self, name: str, value: Any) -> Path:
-        """Save a UTF-8 JSON sidecar inside this run directory."""
+        """在本次运行目录中保存 UTF-8 编码的 JSON 附属文件。"""
         path = self.run_dir / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(

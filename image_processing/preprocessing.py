@@ -1,4 +1,4 @@
-"""Reproducible preprocessing for board detection."""
+"""用于棋盘检测的可复现图像预处理。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from core.config import PreprocessingConfig
 
 @dataclass
 class PreprocessingResult:
-    """Named images retained for inspection and algorithm comparison."""
+    """为检查与算法对比保留的各阶段命名图像。"""
 
     gray: np.ndarray
     blurred: np.ndarray
@@ -47,7 +47,7 @@ def _to_gray(image: np.ndarray) -> np.ndarray:
 
 
 def _effective_block_size(requested: int, shape: tuple[int, ...]) -> int:
-    """Keep adaptive threshold windows valid for unusually small images."""
+    """确保自适应阈值窗口在小尺寸图像上仍有效。"""
     smallest_side = min(shape[:2])
     largest_valid = smallest_side if smallest_side % 2 == 1 else smallest_side - 1
     block_size = min(requested, largest_valid)
@@ -60,10 +60,10 @@ def preprocess_image(
     image: np.ndarray,
     config: PreprocessingConfig | None = None,
 ) -> PreprocessingResult:
-    """Create grayscale, denoised, binary, and edge representations.
+    """生成灰度、去噪、二值和边缘图像。
 
-    Binary outputs use white foreground on a black background. This convention
-    makes grid contours and later morphology operations explicit and consistent.
+    二值结果采用黑底白前景。该约定让
+    网格轮廓及后续形态学操作保持明确且一致。
     """
     _validate_image(image)
     config = config or PreprocessingConfig()
@@ -148,7 +148,7 @@ def preprocess_image(
         "intensity_edge_ratio": float(np.count_nonzero(intensity_edges) / intensity_edges.size),
         "binary_edge_ratio": float(np.count_nonzero(binary_edges) / binary_edges.size),
         "combined_edge_ratio": float(np.count_nonzero(edges) / edges.size),
-        # Kept for existing manifest consumers.
+        # 为兼容现有清单读取逻辑而保留。
         "edge_ratio": float(np.count_nonzero(edges) / edges.size),
     }
     return PreprocessingResult(

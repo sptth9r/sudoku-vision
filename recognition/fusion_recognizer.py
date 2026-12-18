@@ -1,4 +1,4 @@
-"""Per-cell fusion of template similarity and calibrated CNN candidates."""
+"""逐格融合模板相似度与校准后的 CNN 候选。"""
 
 from __future__ import annotations
 
@@ -40,9 +40,9 @@ def _distribution(
         dtype=np.float64,
     )
     if source == "template":
-        # Template scores are similarities rather than probabilities.  A
-        # local softmax preserves their rank/margin without comparing their
-        # raw scale directly with CNN softmax probabilities.
+        # 模板分数是相似度而非概率。局部
+        # Softmax 保留其排序和分差，同时避免将原始尺度
+        # 直接与 CNN 的 Softmax 概率比较。
         shifted = (values - float(values.max())) / 0.10
         weights = np.exp(np.clip(shifted, -30.0, 0.0))
     else:
@@ -62,11 +62,11 @@ def fuse_recognition_boards(
     quality_class: str = "normal",
     weight_override: tuple[float, float] | None = None,
 ) -> list[CellRecognition]:
-    """Fuse aligned board results while retaining branch diagnostics.
+    """融合已对齐的棋盘结果，同时保留各分支诊断信息。
 
-    Clear/normal boards favor exact template shape evidence; severe blur
-    favors the CNN.  Disagreements remain unknown unless one branch supplies
-    strong, margin-separated evidence after branch-local normalization.
+    清晰或普通棋盘更看重精确的模板形状证据；严重模糊时
+    更看重 CNN。若两支分歧，只有某一分支在归一化后
+    提供强且分差明显的证据，才不保留未知状态。
     """
     if len(template_results) != 81 or len(cnn_results) != 81:
         raise ValueError("逐格融合需要模板和CNN各提供81格结果")

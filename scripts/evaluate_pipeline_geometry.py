@@ -1,4 +1,4 @@
-"""Evaluate saved pipeline runs against Sudoku Dataset outline and digit truth."""
+"""根据 Sudoku Dataset 的棋盘轮廓和数字真值评估已保存的管线结果。"""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def _load_outlines(path: Path) -> dict[str, np.ndarray]:
             try:
                 values = [float(value) for value in row[1:]]
             except ValueError:
-                # outlines_sorted.csv contains one descriptive header row.
+                # outlines_sorted.csv 包含一行说明性表头。
                 continue
             name = Path(row[0]).stem
             outlines[name] = np.asarray(values, dtype=np.float32).reshape(4, 2)

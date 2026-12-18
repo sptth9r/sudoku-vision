@@ -1,4 +1,4 @@
-"""Background workers for long-running image processing."""
+"""用于耗时图像处理任务的后台工作线程。"""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from main import process_image
 
 
 class PipelineWorker(QObject):
-    """Run the existing pipeline off the GUI thread."""
+    """在界面线程之外运行现有处理管线。"""
 
     completed = pyqtSignal(str, str)
     failed = pyqtSignal(str, str, str)
@@ -48,7 +48,7 @@ class PipelineWorker(QObject):
             )
             if not self._canceled:
                 self.completed.emit(self.task_id, str(run_dir))
-        except Exception as exc:  # UI must surface algorithm diagnostics.
+        except Exception as exc:  # 界面必须展示算法诊断信息。
             if not self._canceled:
                 self.failed.emit(self.task_id, str(exc), traceback.format_exc())
         finally:

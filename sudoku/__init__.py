@@ -1,4 +1,4 @@
-"""Sudoku rule validation and recognition correction."""
+"""数独规则验证与识别纠错模块。"""
 
 from sudoku.constraints import validate_board
 from sudoku.corrector import SudokuErrorCorrector

@@ -1,4 +1,4 @@
-"""Headless smoke tests for the first PyQt6 interface milestone."""
+"""第一阶段 PyQt6 界面的无显示环境冒烟测试。"""
 
 from __future__ import annotations
 

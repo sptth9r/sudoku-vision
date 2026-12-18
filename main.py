@@ -1,4 +1,4 @@
-"""Sudoku Vision command-line prototype entry point."""
+"""数独视觉项目的命令行原型入口。"""
 
 from __future__ import annotations
 
@@ -62,11 +62,11 @@ def _validate_board_candidates(
     store: ArtifactStore,
     limit: int = 18,
 ):
-    """Choose a board using the full-resolution 10x10 grid detector.
+    """使用全分辨率 10×10 网格检测器选择棋盘。
 
-    The board detector deliberately generates several plausible quadrilaterals.
-    Geometry-only ranking is not final: each leading candidate is rectified and
-    must pass the same grid detector used by the remainder of the pipeline.
+    棋盘检测器会生成多个看似合理的四边形候选。
+    仅按几何特征排序并非最终判定：先校正每个靠前候选，
+    再要求其通过后续管线使用的同一个网格检测器。
     """
     pool: list[np.ndarray] = []
     selected_corners = (
@@ -96,13 +96,13 @@ def _validate_board_candidates(
         return envelope
 
     if selected_corners is not None:
-        # Try complementary pairs before the much looser global envelope.
+        # 先尝试互补候选对，再尝试范围更宽松的全局外接框。
         for candidate in ranked_candidates[:16]:
             pool.append(outer_envelope([selected_corners, candidate]))
     if len(ranked_candidates) >= 2:
-        # Hough candidates often contain complementary inner-boundary errors:
-        # one has the true left edge while another has the true right edge.
-        # Validate their conservative outer envelope as an additional proposal.
+        # 霍夫候选经常出现互补的内部边界错误：
+        # 一个包含真实左边界，另一个包含真实右边界。
+        # 将两者保守的外接范围作为额外候选进行验证。
         pool.append(outer_envelope(ranked_candidates))
     pool.extend(ranked_candidates)
     unique: list[np.ndarray] = []
@@ -160,8 +160,8 @@ def _validate_board_candidates(
         )
         selection_reason = "highest_full_resolution_complete_grid"
     elif cached:
-        # Preserve the leading candidate so the ordinary failure artifacts are
-        # still produced, but do not pretend that grid validation succeeded.
+        # 保留排名第一的候选，以便仍能生成常规失败产物；
+        # 但不能将其伪装为已通过网格验证。
         ordered, rectified, preprocessing, grid = cached[0]
         detection.corners = ordered
         selection_reason = "no_candidate_passed_full_grid_validation"
@@ -233,7 +233,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def print_environment() -> None:
-    """Print versions used by the image-processing prototype."""
+    """打印图像处理原型使用的依赖版本。"""
     print(f"Python: {platform.python_version()}")
     print(f"Executable: {sys.executable}")
     print(f"NumPy: {np.__version__}")
@@ -247,7 +247,7 @@ def process_image(
     run_recognition: bool = True,
     recognition_mode: str = "template",
 ) -> Path:
-    """Run through perspective rectification while retaining every stage."""
+    """执行至透视校正阶段，并保留各阶段结果。"""
     image = read_image(input_path)
     store = ArtifactStore.create(config.paths.output_root, input_path.stem)
     store.save_image("00_original.png", image)

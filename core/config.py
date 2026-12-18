@@ -1,4 +1,4 @@
-"""Typed configuration for the Sudoku Vision prototype."""
+"""数独视觉原型的类型化配置。"""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 @dataclass(frozen=True)
 class PathConfig:
-    """Filesystem locations used by the command-line prototype."""
+    """命令行原型使用的文件系统路径。"""
 
     project_root: Path = PROJECT_ROOT
     output_root: Path = PROJECT_ROOT / "outputs"
@@ -19,7 +19,7 @@ class PathConfig:
 
 @dataclass(frozen=True)
 class PreprocessingConfig:
-    """Parameters for reproducible grayscale preprocessing."""
+    """可复现灰度预处理所用参数。"""
 
     blur_kernel_size: int = 5
     blur_sigma: float = 0.0
@@ -58,7 +58,7 @@ class PreprocessingConfig:
 
 @dataclass(frozen=True)
 class BoardConfig:
-    """Board detection and rectification defaults."""
+    """棋盘检测与透视校正的默认参数。"""
 
     output_size: int = 900
     grid_size: int = 9
@@ -104,7 +104,7 @@ class BoardConfig:
 
 @dataclass(frozen=True)
 class GridConfig:
-    """Grid-line detection and cell extraction parameters."""
+    """网格线检测和单元格提取参数。"""
 
     grid_size: int = 9
     morphology_kernel_ratio: float = 0.08
@@ -140,7 +140,7 @@ class GridConfig:
 
 @dataclass(frozen=True)
 class CellProcessingConfig:
-    """Grid suppression, component filtering, and blank detection settings."""
+    """网格抑制、连通域过滤和空白格检测设置。"""
 
     normalized_size: int = 64
     min_component_area_ratio: float = 0.0015
@@ -198,7 +198,7 @@ class CellProcessingConfig:
 
 @dataclass(frozen=True)
 class TemplateMatchingConfig:
-    """Printed-digit template matching and rejection thresholds."""
+    """印刷体数字模板匹配与拒识阈值。"""
 
     template_root: Path = PROJECT_ROOT / "templates" / "printed"
     top_k: int = 3
@@ -225,7 +225,7 @@ class TemplateMatchingConfig:
 
 @dataclass(frozen=True)
 class CNNRecognitionConfig:
-    """Lightweight printed-digit CNN inference settings."""
+    """轻量印刷体数字 CNN 推理设置。"""
 
     model_path: Path = PROJECT_ROOT / "models" / "printed_digit_cnn_dual_v4.pt"
     input_size: int = 64
@@ -254,7 +254,7 @@ class CNNRecognitionConfig:
 
 @dataclass(frozen=True)
 class CorrectionConfig:
-    """Bounded confidence-aware correction without filling true blank cells."""
+    """有边界的置信度纠错设置，不填入真正的空白格。"""
 
     top_k: int = 3
     max_changed_cells: int = 3
@@ -295,7 +295,7 @@ class CorrectionConfig:
 
 @dataclass(frozen=True)
 class PipelineConfig:
-    """Top-level configuration passed through the future pipeline."""
+    """贯穿整个处理管线的顶层配置。"""
 
     paths: PathConfig = field(default_factory=PathConfig)
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)

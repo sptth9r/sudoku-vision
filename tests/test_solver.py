@@ -1,4 +1,4 @@
-"""Tests for Sudoku solving and solution-count status."""
+"""数独求解与解的数量状态测试。"""
 
 from sudoku.solver import SudokuSolver
 

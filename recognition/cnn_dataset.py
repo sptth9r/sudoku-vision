@@ -1,4 +1,4 @@
-"""Folder dataset and realistic binary-glyph augmentation for CNN training."""
+"""用于 CNN 训练的目录数据集和逼真的二值字形增强。"""
 
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ class DigitFolderDataset(Dataset[tuple[torch.Tensor, int]]):
         elif operation < 0.24:
             result = cv2.erode(result, kernel, iterations=1)
 
-        # Simulate the low-resolution phone images used by Sudoku Dataset V2.
-        # Downsample/upsample blur is materially different from applying only
-        # a small Gaussian kernel to an already normalized binary glyph.
+        # 模拟 Sudoku Dataset V2 中低分辨率的手机照片。
+        # 降采样再上采样的模糊，与仅在归一化二值字形上
+        # 应用小尺寸高斯核有明显区别。
         if self.rng.random() < 0.40:
             reduction = self.rng.uniform(0.35, 0.75)
             small_width = max(8, int(round(width * reduction)))
@@ -102,7 +102,7 @@ class DigitFolderDataset(Dataset[tuple[torch.Tensor, int]]):
             if success:
                 result = cv2.imdecode(encoded, cv2.IMREAD_GRAYSCALE)
         if self.rng.random() < 0.18:
-            # Residual grid fragments stay near cell borders after extraction.
+            # 提取单元格后，残余网格碎片通常留在边缘附近。
             side = self.rng.randrange(4)
             offset = self.rng.randint(0, 4)
             start = self.rng.randint(0, max(0, width // 3))
@@ -146,7 +146,7 @@ class DigitFolderDataset(Dataset[tuple[torch.Tensor, int]]):
 
 
 class DualChannelDigitFolderDataset(Dataset[tuple[torch.Tensor, int]]):
-    """Paired grayscale/binary glyph dataset with synchronized augmentation."""
+    """对灰度与二值字形进行同步增强的配对数据集。"""
 
     def __init__(self, root: Path, augment: bool = False, seed: int = 42) -> None:
         self.root = root

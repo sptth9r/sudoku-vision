@@ -1,4 +1,4 @@
-"""Tests for bounded Top-K Sudoku recognition correction."""
+"""有边界的 Top-K 数独识别纠错测试。"""
 
 from core.config import CorrectionConfig
 from sudoku.corrector import SudokuErrorCorrector

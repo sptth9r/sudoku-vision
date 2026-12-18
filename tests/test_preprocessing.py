@@ -1,4 +1,4 @@
-"""Tests for deterministic image preprocessing."""
+"""确定性图像预处理测试。"""
 
 import numpy as np
 import pytest
@@ -46,7 +46,7 @@ def test_combined_edges_recover_low_contrast_grid_lines() -> None:
 
     result = preprocess_image(image)
 
-    # A faint interior line must remain represented in the final edge map.
+    # 较弱的内部线条仍须出现在最终边缘图中。
     assert np.count_nonzero(result.binary_edges[:, 39:42]) > 0
     assert np.count_nonzero(result.edges[:, 39:42]) > 0
     assert np.all(result.edges >= result.intensity_edges)

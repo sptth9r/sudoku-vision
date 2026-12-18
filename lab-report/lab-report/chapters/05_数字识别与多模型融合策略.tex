@@ -1,0 +1,205 @@
+\section{数字识别与多模型融合策略}\label{ux6570ux5b57ux8bc6ux522bux4e0eux591aux6a21ux578bux878dux5408ux7b56ux7565}
+
+经过第 4 章的透视校正、网格切分与单格四态分析后，所有被判定为 \texttt{digit\_\allowbreak{}candidate} 的单元格均已规范为 \(64\times 64\) 的二值归一化图与去背景灰度归一化图，并附带整图模糊质量等级。针对真实拍摄场景中字体差异、局部阴影与不同程度模糊并存的特点，系统在 \texttt{recognition/\allowbreak{}} 模块中构建了\textbf{印刷体多模板匹配}与\textbf{轻量双通道 PyTorch CNN} 两条互补识别分支，并在此基础上实现了\textbf{整盘路由（\texttt{hybrid}）}与\textbf{质量感知逐格融合（\texttt{fusion}）}两种协同策略。本版本聚焦印刷体数字 1～9 的识别（空白格已在前置模块解耦），所有分支均统一遵循``Top-3 候选 + 双门限拒识''接口契约。
+
+\subsection{印刷体模板匹配分支}\label{ux5370ux5237ux4f53ux6a21ux677fux5339ux914dux5206ux652f}
+
+\subsubsection{基准模板库构建与平移对齐}\label{ux57faux51c6ux6a21ux677fux5e93ux6784ux5efaux4e0eux5e73ux79fbux5bf9ux9f50}
+
+传统模板匹配具有零训练成本、可解释性强以及在清晰标准印刷体上极少发生语义漂移的优点。本系统在 \texttt{templates/\allowbreak{}printed/\allowbreak{}1}～\texttt{9} 目录下构建了 \textbf{26 张基准印刷体模板}（\texttt{templates/\allowbreak{}printed/\allowbreak{}metadata.\allowbreak{}json} 记录 \texttt{template\_\allowbreak{}count\ =\ 26}，均提取自清晰正面基准样图 \texttt{d1}，划分标记为 \texttt{template\_\allowbreak{}train}，与独立测试集严格隔离）。
+
+在 \texttt{recognition/\allowbreak{}template\_\allowbreak{}matcher.\allowbreak{}py} 中，待识别单格与模板均先经 \texttt{canonicalize\_\allowbreak{}glyph()} 统一规范化：裁剪二值前景外接矩形，按最大边 \texttt{glyph\_\allowbreak{}extent\ =\ 52} 等比例缩放后居中置于 \(64\times 64\) 黑底画布，并以灰度阈值 \texttt{96} 重新二值化。考虑到切格与归一化过程仍可能存在 1～2 像素的微小中心偏移，评分函数 \texttt{score()} 在平移窗口 \(\Delta x, \Delta y \in [-2, 2]\)（共 \(5\times 5 = 25\) 个偏移位置）内遍历计算相似度并取最大值，从而消除亚像素级错位带来的分数衰减。
+
+\subsubsection{四维度形状与拓扑融合相似度}\label{ux56dbux7ef4ux5ea6ux5f62ux72b6ux4e0eux62d3ux6251ux878dux5408ux76f8ux4f3cux5ea6}
+
+单一像素重合度难以稳定区分结构相近的印刷数字（如 \texttt{3/\allowbreak{}8}、\texttt{5/\allowbreak{}6}、\texttt{6/\allowbreak{}9}）。为此，\texttt{\_\allowbreak{}similarity()} 将像素重叠、灰度相关、轮廓几何距离与内部孔洞拓扑四类特征线性融合：
+
+\[
+S(I, T) = 0.3375\,S_{\text{IoU}} + 0.1875\,S_{\text{corr}} + 0.225\,S_{\text{chamfer}} + 0.25\,S_{\text{topo}}
+\]
+
+各分量定义与物理意义如下：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{交并比相似度 \(S_{\text{IoU}}\)}：计算前景像素集合的交并比 \(|I \cap T| / |I \cup T|\)，直接度量笔画主体的覆盖重合度。
+\item
+  \textbf{归一化互相关 \(S_{\text{corr}}\)}：通过 \texttt{cv2.\allowbreak{}matchTemplate(.\allowbreak{}.\allowbreak{}.\allowbreak{},\ TM\_\allowbreak{}CCOEFF\_\allowbreak{}NORMED)} 计算零均值相关系数 \(r\)，并经 \(\mathrm{clip}((r + 1)/2, 0, 1)\) 线性映射至 \([0, 1]\)，衡量整体灰度分布一致性。
+\item
+  \textbf{双向 Chamfer 距离相似度 \(S_{\text{chamfer}}\)}：对前景反色图执行欧氏距离变换（\texttt{cv2.\allowbreak{}distanceTransform(.\allowbreak{}.\allowbreak{}.\allowbreak{},\ DIST\_\allowbreak{}L2,\ 3)}），求取待测字形到模板及模板到待测字形的双向平均笔画距离 \(\bar{d}\)，按 \(\exp(-\bar{d}/3.5)\) 转换为相似度，对轻微笔画粗细变化具有良好容忍度。
+\item
+  \textbf{孔洞拓扑相似度 \(S_{\text{topo}}\)}：利用 \texttt{cv2.\allowbreak{}findContours(.\allowbreak{}.\allowbreak{}.\allowbreak{},\ RETR\_\allowbreak{}CCOMP)} 提取面积不小于画布 \texttt{0.\allowbreak{}2\%} 的内部封闭孔洞数量 \(n\) 及其归一化纵向质心位置 \(y\)。首先计算孔洞数量一致性 \(\exp(-1.5\,|n_1 - n_2|)\)；若孔洞数相同且大于 0，再乘以孔洞纵向位置惩罚 \(\exp(-4.0\,\overline{|y_1 - y_2|})\)。该项占比高达 \texttt{0.\allowbreak{}25}，能显著拉开 \texttt{6}（下孔）与 \texttt{9}（上孔）、\texttt{8}（双孔）与 \texttt{3}（无孔）的得分差距。
+\end{enumerate}
+
+\subsubsection{Top-3 候选、双门限拒识与四方向自动校正}\label{top-3-ux5019ux9009ux53ccux95e8ux9650ux62d2ux8bc6ux4e0eux56dbux65b9ux5411ux81eaux52a8ux6821ux6b63}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{Top-3 候选与双门限拒识}：对数字 \texttt{1}～\texttt{9}，每个类别取该类所有模板及 25 个平移位置中的最高相似度，按降序截取前 3 名构成 \texttt{RecognitionCandidate} 列表。仅当最高分满足 \texttt{top\_score\ \textgreater{}=\ 0.48}（\texttt{min\_\allowbreak{}score}）且第一、二名分差满足 \texttt{margin\ \textgreater{}=\ 0.018}（\texttt{min\_\allowbreak{}margin}）时，才判定为 \texttt{recognized}；否则标记为 \texttt{unknown} 并完整保留 Top-3 候选供下游融合或人工复核。
+\item
+  \textbf{四方向自动校正（\texttt{recognize\_\allowbreak{}board}）}：透视校正后的棋盘可能整体旋转了 \(90^\circ\)、\(180^\circ\) 或 \(270^\circ\)。模板识别器遍历顺时针旋转角 \(\theta \in \{0^\circ, 90^\circ, 180^\circ, 270^\circ\}\)，对全部 \texttt{digit\_\allowbreak{}candidate} 单格计算朝向证据分 \(E = s_{\text{top1}} + 0.20\,\max(0, \text{margin})\)，以整盘均值最高者作为全局朝向，完成全部 81 格识别后再通过 \texttt{\_\allowbreak{}rotate\_\allowbreak{}position()} 将行列索引 \texttt{(row,\ col)} 逆变换还原至标准坐标。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{基准印刷体模板库示例与四方向朝向评分示意图}\label{fig:5-1}
+\end{figure}
+
+\subsection{轻量 PyTorch CNN 分支}\label{ux8f7bux91cf-pytorch-cnn-ux5206ux652f}
+
+当拍摄图像出现中重度模糊、字体粗细偏移或局部阴影导致二值笔画粘连断裂时，纯形状模板匹配的相似度会迅速衰减。为此，\texttt{recognition/\allowbreak{}cnn\_\allowbreak{}recognizer.\allowbreak{}py} 与 \texttt{recognition/\allowbreak{}cnn\_\allowbreak{}dataset.\allowbreak{}py} 设计了轻量级卷积神经网络分支，并经历了从 V3 单通道模糊增强到 V4 灰度+二值双通道输入的关键演进。
+
+\subsubsection{\texorpdfstring{\texttt{LightweightDigitCNN} 网络结构与校准推理}{LightweightDigitCNN 网络结构与校准推理}}\label{lightweightdigitcnn-ux7f51ux7edcux7ed3ux6784ux4e0eux6821ux51c6ux63a8ux7406}
+
+\texttt{LightweightDigitCNN} 面向 CPU/轻量化桌面端实时推理设计，整体结构简洁紧凑：输入张量尺寸为 \((B, C_{\text{in}}, 64, 64)\)（像素先除以 \texttt{255.\allowbreak{}0} 再按 \((x - 0.5)/0.5\) 标准化至 \([-1, 1]\)），经 4 组 \texttt{Conv3×3\ (padding=1,\ bias=False)\ →\ BatchNorm2d\ →\ ReLU} 特征提取块后接全局平均池化与线性分类头：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{Block 1}：\texttt{Conv2d(C\_\allowbreak{}in,\ 16,\ 3)} → \texttt{BN(16)} → \texttt{ReLU} → \texttt{MaxPool2d(2)}，输出特征图 \texttt{16\ ×\ 32\ ×\ 32}；
+\item
+  \textbf{Block 2}：\texttt{Conv2d(16,\ 32,\ 3)} → \texttt{BN(32)} → \texttt{ReLU} → \texttt{MaxPool2d(2)}，输出特征图 \texttt{32\ ×\ 16\ ×\ 16}；
+\item
+  \textbf{Block 3}：\texttt{Conv2d(32,\ 64,\ 3)} → \texttt{BN(64)} → \texttt{ReLU} → \texttt{MaxPool2d(2)}，输出特征图 \texttt{64\ ×\ 8\ ×\ 8}；
+\item
+  \textbf{Block 4}：\texttt{Conv2d(64,\ 64,\ 3)} → \texttt{BN(64)} → \texttt{ReLU} → \texttt{AdaptiveAvgPool2d((1,\ 1))}，输出 \texttt{64\ ×\ 1\ ×\ 1}；
+\item
+  \textbf{Classifier}：\texttt{Flatten()} → \texttt{Dropout(p=0.\allowbreak{}15)} → \texttt{Linear(64,\ 9)}，输出数字 \texttt{1}～\texttt{9} 的 9 维 logits。
+\end{enumerate}
+
+在推理阶段，模型引入\textbf{温度缩放（Temperature Scaling）}以校准 Softmax 置信度：\(\mathbf{p} = \mathrm{Softmax}(\mathbf{z} / T)\)，输出概率最高的前 3 个候选。默认拒识门槛为 \texttt{min\_\allowbreak{}confidence\ =\ 0.\allowbreak{}65}、\texttt{min\_\allowbreak{}margin\ =\ 0.\allowbreak{}10}；当第 4 章质量评估判定整图为 \texttt{severe\_\allowbreak{}blur} 时，\texttt{main.\allowbreak{}py} 自动将置信度门槛放宽至 \texttt{0.\allowbreak{}60}（\texttt{min\_\allowbreak{}margin} 保持 \texttt{0.\allowbreak{}10}），在维持可信度的同时避免模糊样本召回率骤降。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/5-2.jpeg}
+\refstepcounter{figure}\label{fig:5-2}
+% 原图已包含编号与图注：V4 双通道轻量卷积神经网络（LightweightDigitCNN）结构示意图
+\end{figure}
+
+\subsubsection{V3 模糊增强与 V4 灰度+二值双通道输入对比}\label{v3-ux6a21ux7ccaux589eux5f3aux4e0e-v4-ux7070ux5ea6ux4e8cux503cux53ccux901aux9053ux8f93ux5165ux5bf9ux6bd4}
+
+相较于 V3 单通道模糊增强模型，V4 模型（\texttt{models/\allowbreak{}printed\_\allowbreak{}digit\_\allowbreak{}cnn\_\allowbreak{}dual\_\allowbreak{}v4.\allowbreak{}pt}）在输入表征与数据增强机制上实现了针对性升级，两者核心差异如表 5-1 所示。
+
+\begin{longtable}[]{@{}p{0.260\linewidth}p{0.260\linewidth}p{0.260\linewidth}@{}}
+\caption{V3 与 V4 数字识别模型对比}\tabularnewline
+\toprule
+对比维度 & V3 单通道模糊增强模型 & V4 灰度+二值双通道模型（默认主力）\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+对比维度 & V3 单通道模糊增强模型 & V4 灰度+二值双通道模型（默认主力）\tabularnewline
+\midrule
+\endhead
+\textbf{输入表征} & 单通道二值规范化图（\texttt{1×64×64}） & 按同一二值前景外接框（外扩 \texttt{pad=2}）与同一缩放比例（\texttt{extent=52}）同步对齐的 \texttt{(gray,\ binary)} 双通道张量（\texttt{2×64×64}）\tabularnewline
+\textbf{共有几何与模糊增强} & 随机仿射（旋转 \texttt{{[}-7°,\ 7°{]}}、缩放 \texttt{{[}0.90,\ 1.08{]}}、平移 \texttt{{[}-3,\ 3{]}} px）、40\% 降采样再上采样（\texttt{0.\allowbreak{}35～0.\allowbreak{}75}）、35\% 高斯模糊（\(\sigma \in [0.4, 1.6]\)）、18\% 四向运动模糊 & 相同几何变换与降采样/高斯/运动模糊\textbf{同步}施加于灰度与二值两通道，保持像素级空间对齐\tabularnewline
+\textbf{通道分化退化模拟} & 额外叠加 18\% 边缘残留网格线与 25\% 随机白噪点，亮度/对比度缩放在 \texttt{{[}0.60,\ 1.10{]}} & \textbf{二值通道}施加 12\% 概率 \(2\times 2\) 形态学膨胀/腐蚀模拟阈值过宽或断裂；\textbf{灰度通道}施加 25\% 亮度对比度缩放（\texttt{{[}0.60,\ 1.15{]}}）与 18\% JPEG 压缩伪影（\texttt{quality\ \ensuremath{\in}\ {[}25,\ 70{]}}）\tabularnewline
+\textbf{抗阴影与抗模糊优势} & 在模糊或强阴影下二值化已造成笔画粘连或残缺，原始亮度梯度不可逆丢失 & 灰度通道保留了失焦边缘的连续灰度渐变与阴影下微弱笔画痕迹，二值通道提供清晰空间聚焦，二者互补显著降低阴影断笔与模糊粘连引发的误判\tabularnewline
+\bottomrule
+\end{longtable}
+
+\subsubsection{按原图划分数据集与防泄漏工程规范}\label{ux6309ux539fux56feux5212ux5206ux6570ux636eux96c6ux4e0eux9632ux6cc4ux6f0fux5de5ux7a0bux89c4ux8303}
+
+在数独单格分类任务中，若直接把所有照片切出的单格混合后再随机划分训练/验证/测试集，同一张棋盘照片中字体、光照、模糊程度高度一致的数字将同时落入训练集和测试集，导致测试准确率虚高。为此，\texttt{scripts/\allowbreak{}prepare\_\allowbreak{}cnn\_\allowbreak{}dataset.\allowbreak{}py} 严格执行两项防泄漏规范：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{按来源照片粒度先划后切}：基于官方 Sudoku Dataset V2（160 张 \texttt{v2\_\allowbreak{}train} 与 40 张 \texttt{v2\_\allowbreak{}test}），先从 \texttt{v2\_\allowbreak{}train} 中划出 10 张固定留出图（\texttt{DEFAULT\_\allowbreak{}HOLDOUTS}）并入测试集构成 \textbf{50 张独立测试图}；其余 150 张以固定随机种子 \texttt{seed\ =\ 42} 按 8:2 划分为 \textbf{120 张训练图}与 \textbf{30 张验证图}，最后再执行切格制样，得到 \textbf{3473 个训练数字、889 个验证数字与 1446 个独立测试数字}，彻底杜绝跨集数据泄漏。
+\item
+  \textbf{固定提取分支制样}：制样策略强制固定为 \texttt{local\_\allowbreak{}inner\_\allowbreak{}threshold}（代码显式标注 \texttt{fixed\_\allowbreak{}local\_\allowbreak{}inner\_\allowbreak{}threshold\_\allowbreak{}no\_\allowbreak{}label\_\allowbreak{}based\_\allowbreak{}source\_\allowbreak{}selection}），严禁在构造数据集时利用真值标签挑选有利的预处理路径，保证离线评测与真实线上推理分布一致。
+\end{enumerate}
+
+\subsection{混合路由与逐格融合策略}\label{ux6df7ux5408ux8defux7531ux4e0eux9010ux683cux878dux5408ux7b56ux7565}
+
+模板匹配在清晰正面图像上具备高几何保真度，而双通道 CNN 在模糊与光照退化图像上泛化能力更强。为充分发挥两类识别器的互补优势，系统在 \texttt{main.\allowbreak{}py} 与 \texttt{recognition/\allowbreak{}fusion\_\allowbreak{}recognizer.\allowbreak{}py} 中分别实现了\textbf{整盘路由（\texttt{hybrid}）}与\textbf{逐格加权融合（\texttt{fusion}）}两种协同模式。
+
+\subsubsection{\texorpdfstring{整盘路由（\texttt{hybrid}）与逐格融合（\texttt{fusion}）机制对比}{整盘路由（hybrid）与逐格融合（fusion）机制对比}}\label{ux6574ux76d8ux8defux7531hybridux4e0eux9010ux683cux878dux5408fusionux673aux5236ux5bf9ux6bd4}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{整盘路由（\texttt{hybrid}）}：对``局部灰度安全内裁剪（\texttt{local\_\allowbreak{}inner\_\allowbreak{}threshold}）''与``全局网格掩膜去线（\texttt{global\_\allowbreak{}grid\_\allowbreak{}mask}）''两种单格提取路径，分别运行 \texttt{template} 与 \texttt{cnn} 识别器，形成 4 个整盘候选方案。对每个方案调用 \texttt{SudokuErrorCorrector} 做约束纠错预览，计算整盘综合路由分：
+\end{itemize}
+
+\[
+  \text{Score}_{\text{route}} = N_{\text{rec}} - 2.5\,N_{\text{conflict}} - 0.25\,N_{\text{change}} + B_{\text{severe\_cnn}}
+  \]
+
+其中 \(N_{\text{rec}}\) 为有效识别格数，\(N_{\text{conflict}}\) 为纠错后残余冲突数，\(N_{\text{change}}\) 为纠错预览改动格数；当整图质量为 \texttt{severe\_\allowbreak{}blur} 且候选方案为 \texttt{cnn} 时给予奖励 \(B_{\text{severe\_cnn}} = 1.0\)（其余为 \texttt{0.\allowbreak{}0}）。随后按 \texttt{(Score\_\allowbreak{}route,\ -N\_\allowbreak{}conflict,\ N\_\allowbreak{}rec,\ accepted\_\allowbreak{}score\_\allowbreak{}sum)} 选出最优整盘。该策略实现简洁，但决策粒度停留在整盘级，难以应对同一棋盘内``局部清晰、局部模糊/阴影''的非均匀退化。
+
+\noindent\textbf{逐格加权融合（\texttt{fusion}）}：为实现单元格级的优势互补，\texttt{fuse\_\allowbreak{}recognition\_\allowbreak{}boards()} 在每个单元格上融合两支的 Top-3 候选分布：
+
+\noindent 1. \textbf{分支分布归一化}：模板分支 Top-3 相似度经温度系数 \(\tau = 0.10\) 的局部 Softmax 转换为概率分布 \(q_T(k) \propto \exp(\mathrm{clip}((s_k - s_{\max})/0.10, -30, 0))\)；CNN 分支 Top-3 概率经截断下限 \texttt{1e-8} 后重新归一化为 \(q_C(k)\)。
+
+\noindent 2. \textbf{清晰度加权与一致性奖励}：按当前图像的模糊等级查表取得权重 \((w_T, w_C)\)（满足 \(w_T + w_C = 1\)），计算融合初分：
+
+\[q_{\text{raw}}(k) = w_T \cdot q_T(k) + w_C \cdot q_C(k)\]
+
+若两支的 Top-1 预测数字一致，则对该数字叠加\textbf{\texttt{+0.\allowbreak{}08} 一致性奖励}，最后对候选得分重新归一化并输出 Top-3。
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{2}
+\tightlist
+\item
+  \textbf{双单格来源择优与朝向决策}：\texttt{main.\allowbreak{}py} 对 \texttt{local\_\allowbreak{}inner\_\allowbreak{}threshold} 与 \texttt{global\_\allowbreak{}grid\_\allowbreak{}mask} 两种单格来源分别生成逐格融合盘面，再依据上述无偏置的 \texttt{selection\_\allowbreak{}score} 选出最终融合盘面；整盘旋转方向上，若两支一致或非 \texttt{severe\_\allowbreak{}blur} 时优先采用模板方向，严重模糊且分歧时则采信 CNN 方向。
+\end{enumerate}
+
+\subsubsection{清晰度分级权重、置信度门限与强分支裁决依据}\label{ux6e05ux6670ux5ea6ux5206ux7ea7ux6743ux91cdux7f6eux4fe1ux5ea6ux95e8ux9650ux4e0eux5f3aux5206ux652fux88c1ux51b3ux4f9dux636e}
+
+\texttt{fusion} 模式将第 4 章的 Laplacian 清晰度分级直接转化为融合权重与拒识门限（表 5-2），并结合``强分支证据''制定了五档精细化逐格接纳/拒识规则（表 5-3）。
+
+\begin{longtable}[]{@{}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}@{}}
+\caption{清晰度分级的融合权重}\tabularnewline
+\toprule
+图像清晰度等级 & 模板权重 \(w_T\) & CNN 权重 \(w_C\) & CNN 单分支置信度门限 & 权重与阈值设计依据\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+图像清晰度等级 & 模板权重 \(w_T\) & CNN 权重 \(w_C\) & CNN 单分支置信度门限 & 权重与阈值设计依据\tabularnewline
+\midrule
+\endhead
+\textbf{清晰（\texttt{sharp} / \texttt{normal}）} & \texttt{0.\allowbreak{}60} & \texttt{0.\allowbreak{}40} & \texttt{0.\allowbreak{}65}（\texttt{margin\ \textgreater{}=\ 0.10}） & 清晰图下笔画与孔洞拓扑完整，模板匹配无域偏移、精度极高，赋予更高主导权\tabularnewline
+\textbf{轻度模糊（\texttt{mild\_\allowbreak{}blur}）} & \texttt{0.\allowbreak{}30} & \texttt{0.\allowbreak{}70} & \texttt{0.\allowbreak{}65}（\texttt{margin\ \textgreater{}=\ 0.10}） & 轻度模糊使二值轮廓发虚，模板相关性明显衰减，而 V4 双通道 CNN 凭借灰度渐变特征优势显著，故大幅向 CNN 倾斜\tabularnewline
+\textbf{严重模糊（\texttt{severe\_\allowbreak{}blur}）} & \texttt{0.\allowbreak{}40} & \texttt{0.\allowbreak{}60} & 放宽至 \texttt{0.\allowbreak{}60}（\texttt{margin\ \textgreater{}=\ 0.10}） & 严重模糊下 CNN 仍为主力，但适当回调模板权重至 \texttt{0.\allowbreak{}40} 以提供几何/拓扑约束、抑制 CNN 过度自信误判；同时在候选分差合格时适度放宽单分支门限以保障召回\tabularnewline
+\bottomrule
+\end{longtable}
+
+在完成单格加权后，系统定义\textbf{强模板证据}（\texttt{template\_\allowbreak{}strong}：模板 Top-1 \(\ge 0.78\) 且 \texttt{margin\ \textgreater{}=\ 0.07}）与\textbf{强 CNN 证据}（\texttt{cnn\_\allowbreak{}strong}：\texttt{cnn.\allowbreak{}state\ ==\ "recognized"} 且 Top-1 \(\ge 0.65\)、\texttt{margin\ \textgreater{}=\ 0.10}），按表 5-3 的五档规则决定接纳或拒识，确保仅在两支达成共识或单支具有压倒性几何/校准证据时才写入正式盘面。
+
+\begin{longtable}[]{@{}p{0.260\linewidth}p{0.260\linewidth}p{0.260\linewidth}@{}}
+\caption{逐格融合决策分支}\tabularnewline
+\toprule
+裁决场景 & 接纳条件（\texttt{top\_\allowbreak{}score} 与 \texttt{margin} 为融合后指标） & 最终状态与诊断标记\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+裁决场景 & 接纳条件（\texttt{top\_\allowbreak{}score} 与 \texttt{margin} 为融合后指标） & 最终状态与诊断标记\tabularnewline
+\midrule
+\endhead
+两支 Top-1 一致，且至少一方为强分支 & \texttt{top\_score\ \textgreater{}=\ 0.42} & \texttt{recognized}（\texttt{branch\_\allowbreak{}agreement}）\tabularnewline
+两支 Top-1 一致，但均非强分支 & \texttt{top\_score\ \textgreater{}=\ 0.54} 且 \texttt{margin\ \textgreater{}=\ 0.18} & \texttt{recognized}（\texttt{branch\_\allowbreak{}agreement\_\allowbreak{}consensus}）；否则拒识（\texttt{branch\_\allowbreak{}agreement\_\allowbreak{}weak}）\tabularnewline
+两支分歧，且融合 Top-1 来自 \texttt{template\_\allowbreak{}strong} & \texttt{top\_score\ \textgreater{}=\ 0.45} 且 \texttt{margin\ \textgreater{}=\ 0.06} & \texttt{recognized}（\texttt{template\_\allowbreak{}shape\_\allowbreak{}evidence}）\tabularnewline
+两支分歧，且融合 Top-1 来自 \texttt{cnn\_\allowbreak{}strong} & \texttt{top\_score\ \textgreater{}=\ 0.45} 且 \texttt{margin\ \textgreater{}=\ 0.08} & \texttt{recognized}（\texttt{cnn\_\allowbreak{}calibrated\_\allowbreak{}evidence}）\tabularnewline
+其余低置信或无强证据分歧情况 & 不满足上述任一条件 & \texttt{unknown}（\texttt{branch\_\allowbreak{}disagreement\_\allowbreak{}kept\_\allowbreak{}unknown}）\tabularnewline
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/5-3.jpeg}
+\refstepcounter{figure}\label{fig:5-3}
+% 原图已包含编号与图注：质量感知逐格融合（fusion）与双单格来源择优决策框图
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{模板、CNN 与逐格融合在典型模糊/阴影单格上的 Top-3 候选对比图}\label{fig:5-4}
+\end{figure}

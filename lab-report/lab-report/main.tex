@@ -1,0 +1,55 @@
+%% BIThesis 实验报告模板
+% !TeX program = xelatex
+% !BIB program = biber
+\documentclass[]{bitreport}
+
+\BITSetup{
+  cover = { imagePath = { assets/bit_logo_with_text.pdf } },
+  info = {
+    title = {基于图像处理与约束推理的数独识别与求解系统},
+    school = {~},
+    major = {~},
+    class = {~},
+    studentId = {~},
+    author = {~},
+    supervisor = {~},
+  }
+}
+
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{longtable,booktabs,array,calc}
+\usepackage{tabularx}
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+
+% 图表按章节编号，保持与报告草稿中的图号一致。
+\makeatletter
+\@addtoreset{figure}{section}
+\@addtoreset{table}{section}
+\makeatother
+
+\begin{document}
+\MakeCover
+
+\section*{摘要}
+自然拍摄场景中的数独图像常伴随透视畸变、光照不均、模糊以及网格线干扰，容易导致棋盘定位、单元格切分和数字识别错误。本项目构建了从图像预处理、棋盘检测与透视校正、网格切分，到印刷体数字识别、多模型融合、数独约束纠错和求解的完整流程，并通过 PyQt6 桌面应用提供结果核查与人工修订。报告重点说明几何处理、单元格清理、模板匹配与轻量 CNN 融合的设计。独立数字测试集上，双通道 CNN 的 Top-1 准确率为 93.85\%，拒识后被接纳样本的准确率为 99.77\%；报告同时结合清晰、透视和模糊样本分析系统效果及局限。
+
+\noindent\textbf{关键词：}数独识别；透视校正；图像预处理；卷积神经网络；约束纠错
+
+\tableofcontents
+\clearpage
+
+% 草稿以第 2 章开始；第 1 部分为摘要与关键词。
+\setcounter{section}{1}
+\input{chapters/02_引言与问题定义}
+\input{chapters/03_系统总体架构设计}
+\input{chapters/04_核心图像处理模块}
+\input{chapters/05_数字识别与多模型融合策略}
+\input{chapters/06_数独约束纠错与求解模块}
+\input{chapters/07_桌面应用与可视化交互实现}
+\input{chapters/08_实验设计与结果分析}
+\input{chapters/09_总结与展望}
+
+\end{document}

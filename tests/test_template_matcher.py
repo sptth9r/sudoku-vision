@@ -1,4 +1,4 @@
-"""Tests for printed multi-template digit recognition."""
+"""印刷体数字多模板识别测试。"""
 
 from pathlib import Path
 

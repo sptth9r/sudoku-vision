@@ -1,4 +1,4 @@
-"""Detect the ten horizontal and ten vertical Sudoku boundaries."""
+"""检测数独的十条水平边界和十条垂直边界。"""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _line_masks_at_scale(
     binary: np.ndarray,
     ratio: float,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Extract long lines while reconnecting one- or two-pixel gaps first."""
+    """先连接一至两个像素的断点，再提取长直线。"""
     height, width = binary.shape
     horizontal_input = cv2.morphologyEx(
         binary,
@@ -54,7 +54,7 @@ def _extract_line_masks(
     preprocessing: PreprocessingResult,
     config: GridConfig,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
-    """Fuse adaptive, Otsu, contrast-enhanced, and edge line evidence."""
+    """融合自适应阈值、Otsu、对比度增强及边缘图中的线条证据。"""
     clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(
         preprocessing.gray
     )
@@ -211,8 +211,8 @@ def _locate_boundaries(
             strengths.append(fallback_strength)
             inferred.append(config.grid_size)
 
-    # Recover at most one weak internal boundary.  A line is never inferred
-    # solely from periodicity: the local window must still contain evidence.
+    # 最多恢复一条较弱的内部边界。不能仅凭周期性
+    # 推断线条；局部窗口仍须有实际线条证据。
     internal_missing = [index for index in missing if index not in {0, config.grid_size}]
     if (
         len(internal_missing) == 1
@@ -288,7 +288,7 @@ def detect_grid_lines(
     config: GridConfig | None = None,
     preprocessing_config: PreprocessingConfig | None = None,
 ) -> GridGeometry:
-    """Detect local grid coordinates using morphology and projection peaks."""
+    """利用形态学和投影峰值检测局部网格坐标。"""
     config = config or GridConfig()
     preprocessing = preprocessing or preprocess_image(board_image, preprocessing_config)
     binary = preprocessing.adaptive_binary
@@ -368,7 +368,7 @@ def detect_grid_lines(
 
 
 def draw_grid_overlay(board_image: np.ndarray, geometry: GridGeometry) -> np.ndarray:
-    """Draw detected boundaries, intersections, and stable line indices."""
+    """绘制检测到的边界、交点及稳定的网格线编号。"""
     if board_image.ndim == 2:
         canvas = cv2.cvtColor(board_image, cv2.COLOR_GRAY2BGR)
     elif board_image.shape[2] == 4:

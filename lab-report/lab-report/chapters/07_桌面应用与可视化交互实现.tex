@@ -1,0 +1,139 @@
+\section{桌面应用与可视化交互实现}\label{ux684cux9762ux5e94ux7528ux4e0eux53efux89c6ux5316ux4ea4ux4e92ux5b9eux73b0}
+
+为将前文构建的图像处理、多模型数字识别与约束求解管线转化为直观、可诊断、可人工兜底的完整软件，系统基于 \textbf{PyQt6} 实现了跨阶段可视化桌面应用。桌面端与命令行共享同一套核心处理管线 \texttt{main.\allowbreak{}process\_\allowbreak{}image()}，在保持算法行为完全一致的同时，通过异步线程调度、交互式图像视口、分层色彩编码盘面与独立人工修订机制，打通了从``原始图片导入''到``终盘求解导出''的人机协同闭环。
+
+\subsection{启动链与基于 PyQt6 的界面总体架构}\label{ux542fux52a8ux94feux4e0eux57faux4e8e-pyqt6-ux7684ux754cux9762ux603bux4f53ux67b6ux6784}
+
+\subsubsection{Windows 一键启动器与极简入口设计}\label{windows-ux4e00ux952eux542fux52a8ux5668ux4e0eux6781ux7b80ux5165ux53e3ux8bbeux8ba1}
+
+面向课程演示与本地复现场景，系统将环境自检、无控制台静默启动与 Python 界面入口解耦，由根目录下的 \texttt{启动数独识别.\allowbreak{}bat} 与 \texttt{gui\_\allowbreak{}main.\allowbreak{}py} 衔接 \texttt{app/\allowbreak{}application.\allowbreak{}py} 完成冷启动：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{批处理启动器（\texttt{启动数独识别.\allowbreak{}bat}）}：启用命令扩展后通过 \texttt{\%\textasciitilde{}dp0} 与 \texttt{pushd} 锁定项目工作目录，自动探测项目内 \texttt{.venv\textbackslash{}Scripts\textbackslash{}python.exe} / \texttt{pythonw.\allowbreak{}exe}（不存在时回退探测上级目录 \texttt{.\allowbreak{}.\allowbreak{}.\allowbreak{}venv}）。每次启动前先调用 \texttt{importlib.\allowbreak{}util.\allowbreak{}find\_\allowbreak{}spec} 对 \texttt{cv2}、\texttt{numpy}、\texttt{PIL}、\texttt{PyQt6}、\texttt{torch}、\texttt{torchvision}、\texttt{sklearn} 执行轻量依赖检测（结果写入 \texttt{\%TEMP\%\textbackslash{}sudoku\_gui\_dependency\_check.log}），缺失依赖时立即给出安装指引。启动器支持三种运行模式：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{默认双击启动（无参数）}：自动创建 \texttt{outputs\textbackslash{}gui\textbackslash{}} 目录并向 \texttt{outputs\textbackslash{}gui\textbackslash{}gui\_startup.log} 追加时间戳，随后通过 \texttt{pythonw.\allowbreak{}exe} 启动无黑框 GUI 并将标准输出与错误流重定向至该日志文件；
+\item
+  \textbf{\texttt{-\/\allowbreak{}-console} 调试模式}：使用 \texttt{python.\allowbreak{}exe} 在前台终端运行，便于实时观察异常栈，非零退出码时自动暂停提示；
+\item
+  \textbf{\texttt{-\/\allowbreak{}-check} 环境诊断模式}：对 7 个核心依赖包执行完整 \texttt{import}（用于提前捕获 Windows 下的 DLL 或 ABI 兼容异常），并打印 Python 版本、入口路径与日志路径。
+\end{itemize}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{1}
+\tightlist
+\item
+  \textbf{极简入口与样式初始化（\texttt{gui\_\allowbreak{}main.\allowbreak{}py} 与 \texttt{app/\allowbreak{}application.\allowbreak{}py}）}：\texttt{gui\_\allowbreak{}main.\allowbreak{}py} 仅作为薄入口调用 \texttt{app.\allowbreak{}application.\allowbreak{}main()}；后者依次初始化日志系统（\texttt{configure\_\allowbreak{}logging()}），创建名为 \texttt{"Sudoku\ Vision"} 的 \texttt{QApplication}，统一设置 \texttt{"Fusion"} 界面风格、\texttt{Microsoft\ YaHei\ 10pt} 全局字体及自定义 QSS 样式表 \texttt{APP\_\allowbreak{}STYLE}（浅灰蓝画布 \texttt{\#f5f7fa}、白色圆角 \texttt{QGroupBox} 卡片、\texttt{\#276ef1} 主操作按钮及深色终端风格 \texttt{\#111827} 等宽日志区），最终实例化并显示 \texttt{MainWindow}。
+\end{enumerate}
+
+\subsubsection{三栏可伸缩主窗口布局与非阻塞异步线程架构}\label{ux4e09ux680fux53efux4f38ux7f29ux4e3bux7a97ux53e3ux5e03ux5c40ux4e0eux975eux963bux585eux5f02ux6b65ux7ebfux7a0bux67b6ux6784}
+
+主窗口 \texttt{MainWindow(QMainWindow)}（\texttt{ui/\allowbreak{}main\_\allowbreak{}window.\allowbreak{}py}，默认尺寸 \texttt{1480×900}，开启全局拖放 \texttt{setAcceptDrops(True)}）采用经典的\textbf{``左控---中图---右盘---底日志''}工作台布局。中央区域以水平 \texttt{QSplitter} 划分三栏（初始宽度 \texttt{{[}250,\ 720,\ 470{]}}，中间图像视口设拉伸权重 \texttt{1} 随窗口优先扩展）：
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{左侧控制面板（宽度 \texttt{230～310\ px}）}：依次组织输入图片摘要与导入按钮、识别设置（识别器模式、CNN 计算设备、校正尺寸 \texttt{450～1600\ px} 步长 \texttt{50} 默认 \texttt{900}）、核心操作按钮（\texttt{开始识别}、\texttt{取消当前任务}、\texttt{打开输出目录}、\texttt{导出识别\ JSON}）以及后续阶段入口（\texttt{查看约束纠错}、\texttt{求解当前盘面}）。
+\item
+  \textbf{中间多视图图像面板}：顶部提供 \texttt{适应窗口} 复位按钮，下方以 4 个标签页切换 \texttt{原图}、\texttt{校正棋盘}（\texttt{08\_\allowbreak{}rectified\_\allowbreak{}color.\allowbreak{}png}）、\texttt{识别图}（\texttt{22\_\allowbreak{}*\_\allowbreak{}recognition\_\allowbreak{}map.\allowbreak{}png}）与 \texttt{处理过程}（内置下拉框 \texttt{stage\_\allowbreak{}combo} 动态切换各阶段中间图）。
+\item
+  \textbf{右侧盘面与单元格详情面板（嵌套于 \texttt{QScrollArea}）}：自上而下排布整盘结果摘要、自定义 \texttt{SudokuBoardWidget} 交互式数独盘面，以及 \texttt{单元格详情} 诊断区（含状态与 Top-3 候选文本、人工修订下拉框与操作按钮、颜色图例，以及 3 张 \texttt{104×104} 单格缩略图）。
+\item
+  \textbf{底部日志停靠窗与状态栏}：底部停靠只读 \texttt{QDockWidget("运行日志与诊断")}（最大高度 \texttt{170\ px}）实时输出管线事件与异常堆栈；底部状态栏左侧显示当前状态文本，右侧嵌入 \texttt{220\ px} 宽 \texttt{QProgressBar}（任务执行期间切换为不定进度模式 \texttt{setRange(0,\ 0)}）。
+\end{itemize}
+
+为避免耗时的透视校正与 PyTorch 推理冻结 UI 主线程，\texttt{ui/\allowbreak{}workers.\allowbreak{}py} 采用 Qt 官方推荐的 \textbf{\texttt{QObject.\allowbreak{}moveToThread(QThread)}} 异步模式封装 \texttt{PipelineWorker}：
+
+\begin{itemize}
+\tightlist
+\item
+  每次启动识别时，\texttt{MainWindow} 生成唯一 \texttt{task\_\allowbreak{}id\ =\ uuid.\allowbreak{}uuid4().\allowbreak{}hex} 并登记至 \texttt{self.\allowbreak{}\_\allowbreak{}tasks} 字典与 \texttt{self.\allowbreak{}\_\allowbreak{}active\_\allowbreak{}task\_\allowbreak{}id}，同时禁用参数控件、启用``取消当前任务''按钮。
+\item
+  \texttt{PipelineWorker.\allowbreak{}run()} 在后台线程调用 \texttt{main.\allowbreak{}process\_\allowbreak{}image()}，通过三组信号与主线程安全通信：\texttt{completed(task\_\allowbreak{}id,\ run\_\allowbreak{}dir)}、\texttt{failed(task\_\allowbreak{}id,\ error\_\allowbreak{}msg,\ traceback\_\allowbreak{}str)} 与 \texttt{finished()}（在 \texttt{finally} 中无条件触发，驱动 \texttt{thread.\allowbreak{}quit()} 与 \texttt{deleteLater()} 回收资源）。
+\item
+  \textbf{协同取消与防竞态保护}：用户点击取消或导入新图时调用 \texttt{worker.\allowbreak{}cancel()} 置位 \texttt{\_\allowbreak{}canceled}，且主线程回调在更新界面前严格校验 \texttt{task\_\allowbreak{}id\ ==\ self.\allowbreak{}\_\allowbreak{}active\_\allowbreak{}task\_\allowbreak{}id}，彻底杜绝已取消旧任务的迟到结果污染当前视图。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/7-1.jpeg}
+\refstepcounter{figure}\label{fig:7-1}
+% 原图已包含编号与图注：PyQt6 桌面端分层架构与主/后台线程信号槽交互时序图
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{Sudoku Vision 桌面应用主界面全局截图}\label{fig:7-2}
+\end{figure}
+
+\subsection{自定义可视化控件设计}\label{ux81eaux5b9aux4e49ux53efux89c6ux5316ux63a7ux4ef6ux8bbeux8ba1}
+
+\subsubsection{\texorpdfstring{高响应交互式图像视口（\texttt{ImageViewer}）}{高响应交互式图像视口（ImageViewer）}}\label{ux9ad8ux54cdux5e94ux4ea4ux4e92ux5f0fux56feux50cfux89c6ux53e3imageviewer}
+
+图像处理课程作业需要频繁放大核查细微的角点定位、网格线粘连及笔画残缺。\texttt{ui/\allowbreak{}widgets/\allowbreak{}image\_\allowbreak{}viewer.\allowbreak{}py} 继承 \texttt{QGraphicsView} 实现 \texttt{ImageViewer}，开启抗锯齿与平滑缩放渲染提示（\texttt{Antialiasing\ \textbar{}\ SmoothPixmapTransform}），并配置左键拖拽平移（\texttt{ScrollHandDrag}）与\textbf{围绕鼠标指针锚点缩放}（\texttt{AnchorUnderMouse}）：鼠标滚轮每滚动一格按 \texttt{1.\allowbreak{}18} / \texttt{1/\allowbreak{}1.\allowbreak{}18} 倍平滑缩放。同时，控件内部维护 \texttt{\_\allowbreak{}fit\_\allowbreak{}on\_\allowbreak{}resize} 状态标志------加载新图或点击``适应窗口''时自动贴合视口并随主窗口缩放自适应；一旦用户手动滚轮缩放则解除自动重适应，避免微调窗口大小时打断局部细节观察。
+
+\subsubsection{\texorpdfstring{分层叠加状态编码数独盘面（\texttt{SudokuBoardWidget}）}{分层叠加状态编码数独盘面（SudokuBoardWidget）}}\label{ux5206ux5c42ux53e0ux52a0ux72b6ux6001ux7f16ux7801ux6570ux72ecux76d8ux9762sudokuboardwidget}
+
+\texttt{ui/\allowbreak{}widgets/\allowbreak{}sudoku\_\allowbreak{}board.\allowbreak{}py} 继承 \texttt{QWidget}（最小尺寸 \texttt{320×320}，推荐尺寸 \texttt{430×430}）自绘 \(9\times 9\) 交互式数独盘面。控件的核心设计原则是\textbf{视觉分层叠加、不篡改底层识别数据}：内部独立保存 \texttt{\_\allowbreak{}cells}（原始识别）、\texttt{\_\allowbreak{}correction\_\allowbreak{}changes}（自动纠错）、\texttt{\_\allowbreak{}manual\_\allowbreak{}edits}（人工修订）、\texttt{\_\allowbreak{}solution\_\allowbreak{}values}（求解补全）与 \texttt{\_\allowbreak{}conflict\_\allowbreak{}cells}（冲突坐标），在 \texttt{paintEvent} 中按固定优先级（表 7-1）渲染背景与文字颜色，绘制 \texttt{3\ px} 粗宫格线与 \texttt{1\ px} 细单元格线；用户左键点击任意格时以 \texttt{\#276ef1} \texttt{3\ px} 高亮边框标出当前选中格并发射 \texttt{cell\_\allowbreak{}selected(row,\ col)} 信号驱动右侧详情区联动刷新。
+
+\begin{longtable}[]{@{}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}p{0.160\linewidth}@{}}
+\caption{数独盘面视觉状态与渲染优先级}\tabularnewline
+\toprule
+渲染优先级（由高到低） & 视觉状态 & 背景色 & 文字色 & 语义与交互提示\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+渲染优先级（由高到低） & 视觉状态 & 背景色 & 文字色 & 语义与交互提示\tabularnewline
+\midrule
+\endhead
+1 & 人工修改且仍冲突 & \texttt{\#fde2e2} & \texttt{\#a12622} & 用户人工修订后触发了行/列/宫重复冲突\tabularnewline
+2 & 人工修改（\texttt{manual}） & \texttt{\#eee2ff} & \texttt{\#6f2da8} & 用户通过右侧面板手动覆盖的数字（独立存于 \texttt{manual\_\allowbreak{}correction.\allowbreak{}json}）\tabularnewline
+3 & 约束纠错（\texttt{corrected}） & \texttt{\#dcecff} & \texttt{\#1659a5} & 第 6 章自动冲突纠错或黄色未知格唯一确认结果\tabularnewline
+4 & 求解器填入（\texttt{solution}） & \texttt{\#e1f5f4} & \texttt{\#087f8c} & \texttt{SudokuSolver} 计算出的终盘补全数字（视觉上与图像识别给定明确隔离）\tabularnewline
+5 & 约束冲突（\texttt{conflict}） & \texttt{\#fde2e2} & \texttt{\#a12622} & 自动检测到的未解决行列宫重复冲突格\tabularnewline
+6 & 待复核/未知（\texttt{unknown}） & \texttt{\#fff0cf} & \texttt{\#a65b00} & 拒识的黄色未知格，格内显示暂定候选数字 \texttt{suggested\_\allowbreak{}digit} 提示复核\tabularnewline
+7 & 正常识别（\texttt{recognized}） & \texttt{\#e8f6ec} & \texttt{\#17212b} & 置信度与分差均通过阈值的印刷体给定数字\tabularnewline
+8 & 空白格（\texttt{blank}） & \texttt{\#f4f5f7} & \texttt{\#17212b} & 原题空白格\tabularnewline
+\bottomrule
+\end{longtable}
+
+\subsection{核心交互闭环实现}\label{ux6838ux5fc3ux4ea4ux4e92ux95edux73afux5b9eux73b0}
+
+桌面端围绕``快速输入---多模式对比---全过程核查---人工精准兜底---实时求解导出''组织了六个紧密衔接的交互环节：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{拖放选图与多格式导入}：支持 \texttt{.\allowbreak{}jpg}、\texttt{.\allowbreak{}jpeg}、\texttt{.\allowbreak{}png}、\texttt{.\allowbreak{}bmp}、\texttt{.\allowbreak{}webp} 五类常见格式，既可通过``导入图片''对话框（默认定位至 \texttt{dataset/\allowbreak{}sudoku\_\allowbreak{}photos}）选取，也可直接将本地图片拖放至主窗口任意区域（\texttt{dragEnterEvent} / \texttt{dropEvent}）。导入新图时自动更新文件名、分辨率与所在目录，并静默取消尚未完成的旧任务、清空历史盘面与中间图缓存。
+\item
+  \textbf{识别器与计算设备联动切换}：左侧 \texttt{recognizer\_\allowbreak{}combo} 支持在 \texttt{template}（模板匹配）、\texttt{cnn}（轻量 CNN）、\texttt{hybrid}（整盘路由）与 \texttt{fusion}（逐格融合）四种模式间无缝切换；\texttt{device\_\allowbreak{}combo}（\texttt{auto} / \texttt{cpu} / \texttt{cuda}）随识别器自动联动启禁（仅在涉及 CNN 推理的模式且无活跃任务时启用），启动前自动校验默认双通道权重 \texttt{models/\allowbreak{}printed\_\allowbreak{}digit\_\allowbreak{}cnn\_\allowbreak{}dual\_\allowbreak{}v4.\allowbreak{}pt} 是否存在。
+\item
+  \textbf{最多 24 张全阶段中间图核查}：运行完成后，除独立标签页中的 \texttt{原图}、\texttt{校正棋盘}（\texttt{08\_\allowbreak{}rectified\_\allowbreak{}color.\allowbreak{}png}）与 \texttt{识别图}（\texttt{22\_\allowbreak{}*\_\allowbreak{}recognition\_\allowbreak{}map.\allowbreak{}png}）外，\texttt{\_\allowbreak{}populate\_\allowbreak{}stage\_\allowbreak{}images()} 在 \texttt{处理过程} 下拉框中自动注册 \textbf{13 张核心流水线阶段图}（覆盖 \texttt{06\_\allowbreak{}board\_\allowbreak{}candidates.\allowbreak{}png}、\texttt{07\_\allowbreak{}detected\_\allowbreak{}corners.\allowbreak{}png}、\texttt{09\_\allowbreak{}rectified\_\allowbreak{}gray.\allowbreak{}png}、\texttt{10\_\allowbreak{}rectified\_\allowbreak{}binary.\allowbreak{}png}、\texttt{15\_\allowbreak{}grid\_\allowbreak{}overlay.\allowbreak{}png}、\texttt{16\_\allowbreak{}cells\_\allowbreak{}montage.\allowbreak{}png}、\texttt{17\_\allowbreak{}grid\_\allowbreak{}removed\_\allowbreak{}binary.\allowbreak{}png}、\texttt{18\_\allowbreak{}grid\_\allowbreak{}removal\_\allowbreak{}comparison.\allowbreak{}png}、\texttt{19\_\allowbreak{}cleaned\_\allowbreak{}cells\_\allowbreak{}montage.\allowbreak{}png}、\texttt{20\_\allowbreak{}normalized\_\allowbreak{}cells\_\allowbreak{}montage.\allowbreak{}png}、\texttt{20a\_\allowbreak{}grayscale\_\allowbreak{}cells\_\allowbreak{}montage.\allowbreak{}png}、\texttt{21\_\allowbreak{}cell\_\allowbreak{}state\_\allowbreak{}map.\allowbreak{}png}、\texttt{23\_\allowbreak{}constraint\_\allowbreak{}correction\_\allowbreak{}map.\allowbreak{}png}）以及\textbf{最多 8 张}候选棋盘网格复核图（\texttt{diagnostics/\allowbreak{}candidate\_\allowbreak{}*\_\allowbreak{}grid\_\allowbreak{}overlay.\allowbreak{}png}），累计提供最多 \textbf{24 张}可缩放核查的阶段视图。点击左侧``查看约束纠错''可一键跳转至 \texttt{23\_\allowbreak{}constraint\_\allowbreak{}correction\_\allowbreak{}map.\allowbreak{}png} 并弹出纠错状态摘要。
+\item
+  \textbf{逐格 Top-3 候选与三阶段微缩图核查}：点击盘面任意格后，\texttt{\_\allowbreak{}show\_\allowbreak{}cell\_\allowbreak{}detail()} 实时汇总该格的状态、识别模式、保留三位小数的 Top-3 候选 \texttt{digit\ (confidence)} 与候选分差；在逐格融合模式（\texttt{printed\_\allowbreak{}cell\_\allowbreak{}fusion}）下额外展开融合裁决理由、模板/CNN 单分支 Top-1 及融合分差；若有约束纠错、人工修改或求解填入记录亦同步展示。面板底部按 \texttt{r\{row:02d\}\_c\{col:02d\}.png} 同步加载该格在 \texttt{cells/\allowbreak{}raw/\allowbreak{}}、\texttt{cells/\allowbreak{}cleaned/\allowbreak{}}、\texttt{cells/\allowbreak{}normalized/\allowbreak{}} 下的三张 \texttt{104×104} 缩略图，使``为何误识或拒识''一目了然。
+\item
+  \textbf{人工逐格修订与独立持久化（\texttt{manual\_\allowbreak{}correction.\allowbreak{}json}）}：桌面端集成第 6 章的 \texttt{ManualCorrectionSession}，用户无需编辑原始文件，只需选中目标格后通过右侧 \texttt{manual\_\allowbreak{}value\_\allowbreak{}combo}（提供 \texttt{采用自动结果}、\texttt{清空该格} 及 \texttt{1}～\texttt{9}）配合``应用手动纠错''、``恢复本格''与带二次确认的``清除全部手动修改''按钮即可完成修订。每次改动立即将修订会话序列化保存至 \texttt{\textless{}run\_dir\textgreater{}/manual\_correction.json}（UTF-8、\texttt{indent=2}），刷新盘面紫色/红色状态并自动清空过期求解叠加层；后续重新打开同一运行目录时若检测到该文件则自动恢复历史人工修改。
+\item
+  \textbf{当前盘面一键求解与结果导出}：点击``求解当前盘面''后，主窗口将融合人工修订后的最新矩阵 \texttt{self.\allowbreak{}\_\allowbreak{}manual\_\allowbreak{}session.\allowbreak{}matrix} 送入 \texttt{SudokuSolver().\allowbreak{}solve(.\allowbreak{}.\allowbreak{}.\allowbreak{},\ max\_\allowbreak{}solutions=2)}，将结果持久化至 \texttt{\textless{}run\_dir\textgreater{}/solution.json}，在盘面上以青绿色叠加展示求解填入数字，并弹窗汇报解状态（\texttt{unique} / \texttt{multiple} / \texttt{no\_\allowbreak{}solution} / \texttt{invalid}）、给定数字数、搜索节点数、约束传播填入数与耗时（ms）。此外，``导出识别 JSON''支持通过文件保存框以 \texttt{shutil.\allowbreak{}copy2} 导出 \texttt{recognition.\allowbreak{}json}，``打开输出目录''则调用 \texttt{QDesktopServices.\allowbreak{}openUrl} 直接唤起系统资源管理器查看完整运行产物。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{桌面端“识别—核查—人工修订—重求解—导出”人机协同交互闭环图}\label{fig:7-3}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{过程图像核查、逐格 Top-3 详情面板与人工修订求解实景截图}\label{fig:7-4}
+\end{figure}

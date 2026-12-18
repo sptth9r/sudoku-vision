@@ -1,0 +1,263 @@
+\section{核心图像处理模块}\label{ux6838ux5fc3ux56feux50cfux5904ux7406ux6a21ux5757}
+
+图像处理模块（\texttt{image\_\allowbreak{}processing/\allowbreak{}} 及单格前景分析 \texttt{recognition/\allowbreak{}blank\_\allowbreak{}detector.\allowbreak{}py}）是本课程项目的技术核心。其目标是将自然环境下采集的、存在视角倾斜、光照不均、模糊退化及网格线干扰的原始数独照片，稳定、可解释地转化为 81 个位置精确、背景干净且尺寸统一的标准化数字候选图像，同时输出整图与单格的清晰度评估指标以指导下游识别决策。
+
+\subsection{图像读取与预处理}\label{ux56feux50cfux8bfbux53d6ux4e0eux9884ux5904ux7406}
+
+\subsubsection{中文路径兼容、EXIF 方向校正与色彩空间归一化}\label{ux4e2dux6587ux8defux5f84ux517cux5bb9exif-ux65b9ux5411ux6821ux6b63ux4e0eux8272ux5f69ux7a7aux95f4ux5f52ux4e00ux5316}
+
+在 Windows 桌面环境中，OpenCV 原生的 \texttt{cv2.\allowbreak{}imread} 与 \texttt{cv2.\allowbreak{}imwrite} 无法正确处理含中文或特殊 Unicode 字符的文件路径，且会忽略手机照片中常见的 EXIF 旋转标记（导致竖拍图像在读入后意外横置）。为此，\texttt{image\_\allowbreak{}processing/\allowbreak{}image\_\allowbreak{}io.\allowbreak{}py} 封装了统一的图像读写接口：
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{读取与方向校正（\texttt{read\_\allowbreak{}image}）}：通过 \texttt{pathlib.\allowbreak{}Path} 配合 \texttt{PIL.\allowbreak{}Image.\allowbreak{}open()} 读取文件，并立即调用 \texttt{ImageOps.\allowbreak{}exif\_\allowbreak{}transpose()} 依据 EXIF 元数据自动摆正图像方向。
+\item
+  \textbf{色彩空间归一化}：针对不同输入模式执行显式转换------二值、灰度或高比特深度模式（\texttt{"1"}, \texttt{"L"}, \texttt{"I"}, \texttt{"I;16"}, \texttt{"F"}）统一映射为二维 \texttt{uint8} 灰度数组；带透明通道的 \texttt{"RGBA"} 转为 OpenCV 的 \texttt{BGRA} 排列；其余彩色模式先规范为 \texttt{"RGB"} 再经 \texttt{cv2.\allowbreak{}COLOR\_\allowbreak{}RGB2BGR} 转为连续内存（\texttt{np.\allowbreak{}ascontiguousarray}）的 \texttt{BGR} 矩阵。
+\item
+  \textbf{安全写入（\texttt{write\_\allowbreak{}image}）}：采用 \texttt{cv2.\allowbreak{}imencode()} 将图像编码为字节流后通过 \texttt{tofile()} 落盘，彻底规避中文输出路径失败问题。
+\end{itemize}
+
+\subsubsection{灰度化、滤波、二值化与双路边缘检测}\label{ux7070ux5ea6ux5316ux6ee4ux6ce2ux4e8cux503cux5316ux4e0eux53ccux8defux8fb9ux7f18ux68c0ux6d4b}
+
+为兼顾棋盘外框提取、局部阴影抑制和弱边缘保留，\texttt{image\_\allowbreak{}processing/\allowbreak{}preprocessing.\allowbreak{}py} 对输入图像并行生成五类基础预处理视图（对应 \texttt{01\_\allowbreak{}gray.\allowbreak{}png} 至 \texttt{05\_\allowbreak{}edges.\allowbreak{}png}），各算子的默认参数配置（\texttt{PreprocessingConfig}）及适用场景对比如表 4-1 所示。
+
+\begin{longtable}[]{@{}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}@{}}
+\caption{预处理算子、参数与适用场景}\tabularnewline
+\toprule
+处理算子 & 关键实现与默认参数 & 核心作用 & 适用场景与局限性对比\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+处理算子 & 关键实现与默认参数 & 核心作用 & 适用场景与局限性对比\tabularnewline
+\midrule
+\endhead
+\textbf{灰度化} & \texttt{cv2.\allowbreak{}COLOR\_\allowbreak{}BGR2GRAY} / \texttt{BGRA2GRAY} & 消除色彩冗余，保留亮度梯度结构 & 通用基础输入；受强彩色反光影响时需依赖后续局部阈值\tabularnewline
+\textbf{高斯滤波} & \texttt{GaussianBlur}，清晰图 \(5\times 5\)、模糊图自适应降为 \(3\times 3\)（\(\sigma=0\)） & 抑制纸张颗粒与传感器高频噪声 & 核过大易抹平模糊图像边缘，因此引入清晰度自适应降核机制\tabularnewline
+\textbf{自适应阈值} & \texttt{ADAPTIVE\_\allowbreak{}THRESH\_\allowbreak{}GAUSSIAN\_\allowbreak{}C} + \texttt{BINARY\_\allowbreak{}INV}，邻域块 \texttt{31}（动态限幅为奇数且 \(\ge 3\)），偏移 \texttt{C\ =\ 7.\allowbreak{}0} & 在光照不均、局部阴影下分离前景笔画与网格线 & 抗阴影能力显著优于全局阈值，是棋盘检测与切格的主力二值源\tabularnewline
+\textbf{Otsu 全局阈值} & \texttt{THRESH\_BINARY\_INV\ \textbackslash{}\textbar{}\ THRESH\_OTSU} & 基于类间方差最大化自动求取全局分割阈值 & 光照均匀、高对比度图像下边界干净；局部暗影下易出现大面积黑块\tabularnewline
+\textbf{双路 Canny 边缘} & 灰度路按灰度中位数 \(M\) 动态设阈：\(T_{\text{low}} = \max(0, 0.67 M)\)，\(T_{\text{high}} = \min(255, 1.33 M)\)；二值路对自适应二值图做 \texttt{Canny(50,\ 150)}，两路按位或（\texttt{bitwise\_\allowbreak{}or}） & 同步捕捉低对比度连续灰度边缘与局部阴影下的二值结构边界 & 单一灰度 Canny 在阴影区易断线，与二值边缘求并集可明显提升外框闭合度\tabularnewline
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{图像预处理各阶段输出对比图}\label{fig:4-1}
+\end{figure}
+
+\subsection{棋盘定位与透视校正}\label{ux68cbux76d8ux5b9aux4f4dux4e0eux900fux89c6ux6821ux6b63}
+
+自然拍摄场景中，页面边缘、桌沿、书本装订线或题目外围方框都可能呈现显著的四边形特征。若仅按``最大面积四边形''选取棋盘，极易误框整页纸张或局部 \(3\times 3\) 宫格。为此，\texttt{image\_\allowbreak{}processing/\allowbreak{}board\_\allowbreak{}detection.\allowbreak{}py} 与 \texttt{image\_\allowbreak{}processing/\allowbreak{}perspective.\allowbreak{}py} 设计了\textbf{``轮廓主路径 + 霍夫长直线备用路径 + 内部网格证据联合评分 + 全分辨率二次复核''}的多级检测校正框架。
+
+\subsubsection{主路径：双掩膜轮廓提取与几何-网格联合评分}\label{ux4e3bux8defux5f84ux53ccux63a9ux819cux8f6eux5ed3ux63d0ux53d6ux4e0eux51e0ux4f55-ux7f51ux683cux8054ux5408ux8bc4ux5206}
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{候选四边形收集}：分别在 \texttt{adaptive\_\allowbreak{}binary} 与合并边缘 \texttt{edges} 两个掩膜上调用 \texttt{cv2.\allowbreak{}findContours(.\allowbreak{}.\allowbreak{}.\allowbreak{},\ RETR\_\allowbreak{}LIST,\ CHAIN\_\allowbreak{}APPROX\_\allowbreak{}SIMPLE)} 提取全部轮廓；剔除面积小于整图 \texttt{5\%}（\texttt{min\_\allowbreak{}board\_\allowbreak{}area\_\allowbreak{}ratio\ =\ 0.\allowbreak{}05}）的小轮廓后，以 \texttt{0.\allowbreak{}02\ ×\ 周长}（\texttt{polygon\_\allowbreak{}epsilon\_\allowbreak{}ratio\ =\ 0.\allowbreak{}02}）为容差执行 \texttt{cv2.\allowbreak{}approxPolyDP} 多边形逼近，仅保留顶点数为 4 且满足 \texttt{cv2.\allowbreak{}isContourConvex} 的凸四边形，并按 \texttt{0.\allowbreak{}01\ ×\ max(H,\ W)} 尺度量化角点去重。同时，将整图边界（\texttt{image\_\allowbreak{}bounds}）加入保底候选，用于兼容裁剪紧贴棋盘的截图输入。
+\item
+  \textbf{临时校正与内部网格证据评分}：对每个候选四边形，先临时透视变换至 \(360\times 360\) 尺度（内缩边距 \texttt{max(3,\ size\ /\allowbreak{}/\allowbreak{}\ 100)}），在水平与垂直方向分别使用长度为 \texttt{max(15,\ size\ /\allowbreak{}/\allowbreak{}\ 12)} 的线性结构元做形态学开运算，统计前景投影超过 \texttt{0.\allowbreak{}35\ ×\ span} 的连续线组。单方向内部网格得分综合考量线组数量（目标 10 条）、间距规则度（基于间距变异系数 \(\mathrm{CV}_{\text{gap}}\)）、覆盖跨度、贴边距离与投影强度：
+\end{enumerate}
+
+\[
+S_{\text{dir}} = 0.40,S_{\text{count}} + 0.25,S_{\text{spacing}} + 0.15,S_{\text{coverage}} + 0.10,S_{\text{border}} + 0.10,S_{\text{strength}}
+\]
+
+取横纵均值 \(S_{\text{grid}} = (S_{\text{horiz}} + S_{\text{vert}}) / 2\)。
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{2}
+\tightlist
+\item
+  \textbf{综合置信度与准入门槛}：将几何形态特征与内部网格证据融合为候选综合置信度：
+\end{enumerate}
+
+\[
+C = 0.15,S_{\text{area}} + 0.15,S_{\text{rect}} + 0.10,S_{\text{square}} + 0.20,S_{\text{angle}} + 0.40,S_{\text{grid}}
+\]
+
+其中 \(S_{\text{area}}\) 为归一化面积比，\(S_{\text{rect}}\) 为轮廓面积与最小外接矩形面积之比，\(S_{\text{square}}\) 为横纵平均边长比，\(S_{\text{angle}} = \mathrm{clip}(1 - \overline{|\cos\theta|}/0.5, 0, 1)\) 刻画四角接近直角的程度。\textbf{内部网格权重最高（0.40）}，是区分真实数独棋盘与普通页面方框的关键。候选必须同时满足 \(S_{\text{grid}} \ge 0.45\)、\(C \ge 0.60\) 且横纵线组数均 \(\ge 9\) 才可准入；在最高分 \(0.03\) 误差带内，优先选取横纵线组数均最接近 10 且面积最大的候选。
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\setcounter{enumi}{3}
+\tightlist
+\item
+  \textbf{全分辨率二次网格复核}：在 \texttt{main.\allowbreak{}py} 的 \texttt{\_\allowbreak{}validate\_\allowbreak{}board\_\allowbreak{}candidates()} 中，系统对排名靠前的候选在 900×900 正式尺度下调用精细网格检测器复核。这一设计规避了仅凭角点重投影误差验证的盲区------当内部网格线被误选为外框时，四角重投影误差同样极小，但全分辨率网格检测会因覆盖不全或线数不符将其剔除。
+\end{enumerate}
+
+\subsubsection{备用路径：霍夫长直线（HoughLinesP）兜底机制}\label{ux5907ux7528ux8defux5f84ux970dux592bux957fux76f4ux7ebfhoughlinespux515cux5e95ux673aux5236}
+
+当棋盘外边框因折痕、反光或阴影断裂导致轮廓无法闭合，或主路径仅匹配到 \texttt{image\_\allowbreak{}bounds} 时，系统自动触发霍夫概率直线检测兜底路径（\texttt{\_\allowbreak{}collect\_\allowbreak{}hough\_\allowbreak{}candidates}）：
+
+\begin{itemize}
+\tightlist
+\item
+  在 \texttt{edges} 上执行 \texttt{cv2.\allowbreak{}HoughLinesP}（\(\rho=1\)、\(\theta=\pi/360\)、阈值 \texttt{60}、最小线段长 \texttt{max(30,\ 0.\allowbreak{}12\ ×\ min\_\allowbreak{}dim)}、最大间隙 \texttt{max(5,\ 0.\allowbreak{}025\ ×\ min\_\allowbreak{}dim)}）。
+\item
+  按 \(|\Delta x| \ge |\Delta y|\) 将线段划分为水平与垂直两组，沿画布中心参考线以 \texttt{0.\allowbreak{}016\ ×\ min\_\allowbreak{}dim} 为容差聚类，并对每簇线段调用 \texttt{cv2.\allowbreak{}fitLine(.\allowbreak{}.\allowbreak{}.\allowbreak{},\ DIST\_\allowbreak{}L2)} 拟合精确直线。
+\item
+  在 \texttt{\_\allowbreak{}boundary\_\allowbreak{}pairs} 中筛选总强度 \(\ge 0.80 \times \text{min\_dim}\)、间距 \(\ge 0.25 \times \text{min\_dim}\) 且两边界之间恰好包含 \texttt{9～12} 条网格线的边界对，按 \texttt{0.\allowbreak{}50\ ×\ 线数分\ +\ 0.\allowbreak{}30\ ×\ 规则度\ +\ 0.\allowbreak{}20\ ×\ 边界强度} 排序取前 12 对横纵边界求四交点（允许角点在图像边界外 \texttt{15\%} 容差内，以兼容轻微裁边照片），随后送入与主路径完全一致的几何-网格评分体系择优。
+\end{itemize}
+
+\subsubsection{角点排序与 900×900 单应性透视校正}\label{ux89d2ux70b9ux6392ux5e8fux4e0e-900900-ux5355ux5e94ux6027ux900fux89c6ux6821ux6b63}
+
+定位出四个棋盘顶点后，\texttt{image\_\allowbreak{}processing/\allowbreak{}perspective.\allowbreak{}py} 完成严格几何校正：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{角点顺时针规范排序（\texttt{order\_\allowbreak{}corners}）}：先校验 4 点有限且互异，再以质心为原点按极角 \texttt{arctan2} 排序，将满足 \(\arg\min(x + y)\) 的顶点循环移至首位作为左上角（\texttt{TL}）；随后计算前两条边向量的叉积，若小于 0 则翻转顺序为 \texttt{{[}0,\ 3,\ 2,\ 1{]}}，确保固定输出 \texttt{TL\ →\ TR\ →\ BR\ →\ BL} 顺时针序列。
+\item
+  \textbf{单应性矩阵求解与重采样（\texttt{compute\_\allowbreak{}homography} \& \texttt{rectify\_\allowbreak{}board}）}：校验四边形凸性、面积 \(> 1.0\) 与最短边 \(> 1.0\) 后，建立四顶点到标准正方形 \texttt{{[}(0,0),\ (899,0),\ (899,899),\ (0,899){]}} 的对应关系，调用 \texttt{cv2.\allowbreak{}getPerspectiveTransform} 求解 \(3\times 3\) 单应性矩阵 \(H\)（校验 \(|\det(H)| > 10^{-12}\) 防止退化投影），最终通过 \texttt{cv2.\allowbreak{}warpPerspective}（双线性插值 \texttt{INTER\_\allowbreak{}LINEAR}，越界区域以白色 \texttt{255} 填充）输出标准 \(900\times 900\) 正视图，并将 \(H\) 与相关参数保存至 \texttt{homography.\allowbreak{}json}。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/4-2.jpeg}
+\refstepcounter{figure}\label{fig:4-2}
+% 原图已包含编号与图注：棋盘双路径检测、评分筛选与透视校正流程框图
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{棋盘定位、霍夫备用检测与 900×900 透视校正效果实景图}\label{fig:4-3}
+\end{figure}
+
+\subsection{网格检测、防过裁剪与单元格提取}\label{ux7f51ux683cux68c0ux6d4bux9632ux8fc7ux88c1ux526aux4e0eux5355ux5143ux683cux63d0ux53d6}
+
+即便透视校正已将棋盘映射至 \(900\times 900\) 正视图，由于纸面轻微起伏或拍摄畸变残余，9×9 网格线仍未必严格落在 \texttt{100\ px} 等分线上。因此，系统在正视图上执行精细网格检测、防过裁剪切分与多策略去线归一化。
+
+\subsubsection{四源多尺度 10×10 网格检测与工程鲁棒性设计}\label{ux56dbux6e90ux591aux5c3aux5ea6-1010-ux7f51ux683cux68c0ux6d4bux4e0eux5de5ux7a0bux9c81ux68d2ux6027ux8bbeux8ba1}
+
+\texttt{image\_\allowbreak{}processing/\allowbreak{}grid\_\allowbreak{}detection.\allowbreak{}py} 通过以下三步稳健提取 10 条横线与 10 条竖线：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{四源多尺度定向形态学线掩膜}：联合 \texttt{adaptive}、\texttt{otsu}、\texttt{clahe\_\allowbreak{}adaptive}（CLAHE \texttt{clipLimit=2.\allowbreak{}0,\ tileGridSize=(8,8)} + \(3\times 3\) 高斯 + 自适应阈值）和 \texttt{edges}（\(3\times 3\) 膨胀 1 次）四个互补二值源；先以 \texttt{(3,1)} / \texttt{(1,3)} 定向闭运算桥接 1～2 像素细微断线，再在 4 个长度尺度（基准比例 \texttt{0.\allowbreak{}08} 乘以 \texttt{\{0.50,\ 0.75,\ 1.0,\ 1.5\}}，下限 \texttt{0.\allowbreak{}025}）上做定向开运算提取长直线并取并集，生成显式横/纵网格掩膜 \texttt{horizontal\_\allowbreak{}mask} 与 \texttt{vertical\_\allowbreak{}mask}。
+\item
+  \textbf{投影平滑与窗口局部寻峰}：沿水平和垂直方向统计前景投影并执行移动平均平滑（核宽 \texttt{max(3,\ round(L\ /\allowbreak{}\ 300))} 奇数），在 10 条先验等分线 \(\pm 0.40 \times \text{spacing}\) 窗口内寻峰，要求峰值强度 \(\ge 0.14 \times \text{span}\)，并在主峰半高区间内计算加权中心与实测线宽 \texttt{widths}。
+\item
+  \textbf{缺失线处理的严格工程边界（不静默补齐中间线）}：
+\end{enumerate}
+
+\begin{itemize}
+\tightlist
+\item
+  \textbf{首/末外边框显式推断}：仅当缺失线索引严格属于外边框子集 \({0, 9}\)、已测实线 \(\ge 8\) 条且已测线线性拟合残差变异系数 \(\mathrm{CV}_{\text{obs}} \le 0.20\) 时，才允许以画布边界 \texttt{0} 或 \texttt{L\ -\ 1} 显式推断缺失外框，并将推断行为如实记录于诊断字段与 \texttt{manifest.\allowbreak{}json}。
+\item
+  \textbf{弱中间线有限恢复}：最多仅允许恢复 \textbf{1 条} 内部弱线，且须同时满足：已测满 9 条线、\(\mathrm{CV}_{\text{obs}} \le 0.10\)、局部窗口存在弱峰（强度 \(\ge 0.14 \times 0.30 = 0.042\)）且峰位与线性预测偏差 \(\le 0.25 \times \text{spacing}\)。\textbf{绝不允许在毫无局部像素证据的情况下仅凭等距周期静默补齐多条内部网格线}，避免掩盖定位错误。
+\item
+  \textbf{整网验收门槛}：横纵均须输出 10 条严格递增边界、间距变异系数 \(\mathrm{CV}_d \le 0.20\) 且综合质量分（\texttt{0.\allowbreak{}40\ ×\ 强度\ +\ 0.\allowbreak{}35\ ×\ 间距均匀度\ +\ 0.\allowbreak{}25\ ×\ 对齐度}）\(\ge 0.60\)。
+\end{itemize}
+
+\subsubsection{81 格切分与异常线宽防过裁剪保护}\label{ux683cux5207ux5206ux4e0eux5f02ux5e38ux7ebfux5bbdux9632ux8fc7ux88c1ux526aux4fddux62a4}
+
+拿到 10×10 网格坐标及实测线宽 \texttt{widths} 后，\texttt{image\_\allowbreak{}processing/\allowbreak{}cell\_\allowbreak{}extraction.\allowbreak{}py} 按行列索引 \((r, c)\) 切分出 81 个 \texttt{CellImage}（包含原始边界 \texttt{raw\_\allowbreak{}image} 与安全内缩区 \texttt{image}）。为防止粗网格线残留，同时避免阴影或模糊导致实测线宽异常膨胀进而裁掉数字笔画，系统设计了\textbf{双限幅与防过裁剪保护机制}：
+
+\begin{itemize}
+\tightlist
+\item
+  单边安全内边距按 \(\text{margin} = \max\left(m_{\text{fixed}},\ \min\left(\lceil w_{\text{line}}/2 \rceil + 2,\ m_{\max}\right)\right)\) 计算，其中最小固定边距 \(m_{\text{fixed}}\) 占格宽/高的 \texttt{6\%}（\texttt{inner\_\allowbreak{}margin\_\allowbreak{}ratio\ =\ 0.\allowbreak{}06}），最大允许边距 \(m_{\max}\) 封顶为 \texttt{15\%}（\texttt{max\_\allowbreak{}line\_\allowbreak{}margin\_\allowbreak{}ratio\ =\ 0.\allowbreak{}15}）。
+\item
+  \textbf{防过裁剪回退}：若扣除边距后剩余内区宽度或高度低于原格尺寸的 \texttt{55\%}（\texttt{min\_\allowbreak{}inner\_\allowbreak{}size\_\allowbreak{}ratio\ =\ 0.\allowbreak{}55}），系统立即放弃异常线宽裁剪，回退至安全的 \texttt{6\%} 固定比例裁剪，确保数字主体完整保留。
+\end{itemize}
+
+\subsubsection{显式掩膜去线、双路径分析与空白/未知判定}\label{ux663eux5f0fux63a9ux819cux53bbux7ebfux53ccux8defux5f84ux5206ux6790ux4e0eux7a7aux767dux672aux77e5ux5224ux5b9a}
+
+为彻底消除网格线与噪声干扰，系统在 \texttt{image\_\allowbreak{}processing/\allowbreak{}line\_\allowbreak{}removal.\allowbreak{}py} 与 \texttt{recognition/\allowbreak{}blank\_\allowbreak{}detector.\allowbreak{}py} 中采用\textbf{双路径并行处理}并结合多二值优选与连通域过滤：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{显式网格掩膜去线与双路径设计}：\texttt{remove\_\allowbreak{}grid\_\allowbreak{}lines()} 仅减去显式长线掩膜 \texttt{line\_\allowbreak{}mask} 所覆盖的像素（\texttt{bitwise\_\allowbreak{}and(binary,\ bitwise\_\allowbreak{}not(mask))}），并默认以 \(3\times 3\) 椭圆核执行形态学闭运算（\texttt{MORPH\_\allowbreak{}CLOSE}）桥接去线造成的 1 像素笔画微断口。同时，流水线并行保留``全局掩膜去线切格''与``灰度安全内裁剪后局部阈值分析''两条路径，在识别阶段结合有效识别数与约束预检择优，防止全局掩膜误伤贴近边框的数字笔画。
+\item
+  \textbf{模糊自适应 6 路单格二值优选}：在灰度单格上生成 \texttt{adaptive}、\texttt{adaptive\_\allowbreak{}no\_\allowbreak{}blur}、\texttt{unsharp\_\allowbreak{}adaptive}、\texttt{clahe\_\allowbreak{}adaptive}、\texttt{clahe\_\allowbreak{}otsu}、\texttt{blackhat\_\allowbreak{}otsu} 六种候选二值图。当默认 \texttt{adaptive} 已检出有效数字主体且单格 Laplacian 方差 \(\ge 25.0\) 时直接采用；若单格偏模糊或默认二值失效，则综合居中度、高度、面积、局部对比度（\(\ge 12.0\)）与残留横线惩罚对 6 路候选打分择优。
+\item
+  \textbf{8 连通域非数字干扰过滤与 \texttt{64×64} 归一化}：对二值单格提取 8 连通域，依次滤除 7 类典型干扰------极小噪点（面积 \(< \max(3, 0.0015 \cdot A_{\text{cell}})\)）、贴边细长线（触边且跨度 \(\ge 0.65\)、厚 \(\le 0.18\)）、内部残余细线（跨度 \(\ge 0.55\)、厚 \(\le 0.10\)）、角部网格残片（触边、宽高 \(\ge 0.45\) 且面积 \(\le 0.10\)）、贴边条状污渍及超大背景块（宽高均 \(\ge 0.82\)）。对留存的数字外接框外扩 \texttt{12\%}（\texttt{digit\_\allowbreak{}padding\_\allowbreak{}ratio\ =\ 0.\allowbreak{}12}），等比例缩放至 \texttt{56×56} 有效区并居中贴入 \textbf{\texttt{64×64}} 黑底画布（\texttt{INTER\_\allowbreak{}AREA}），同步输出二值归一化图与去背景灰度归一化图，分别服务于模板匹配与双通道 CNN。
+\item
+  \textbf{单格四态判定机制}：如表 4-2 所示，系统将单元格细分为四种状态，严格隔离``空白''与``未知''，避免模糊或残缺数字在识别前被静默清空。
+\end{enumerate}
+
+\begin{longtable}[]{@{}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}p{0.200\linewidth}@{}}
+\caption{单元格四态判定条件}\tabularnewline
+\toprule
+单格状态 (\texttt{state}) & \texttt{is\_\allowbreak{}blank} & 核心判定条件（\texttt{CellProcessingConfig}） & 下游处理语义\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+单格状态 (\texttt{state}) & \texttt{is\_\allowbreak{}blank} & 核心判定条件（\texttt{CellProcessingConfig}） & 下游处理语义\tabularnewline
+\midrule
+\endhead
+\textbf{\texttt{digit\_\allowbreak{}candidate}} & \texttt{False} & 存在面积比 \(\ge 0.012\) 且最大宽高比 \(\ge 0.35\) 的主连通域 & 送入模板匹配 / CNN / 融合识别器输出数字与 Top-3 候选\tabularnewline
+\textbf{\texttt{blank}} & \texttt{True} & 前景占比 \(\le 0.012\)（\texttt{low\_\allowbreak{}foreground}），或连通域数 \(\ge 4\) 且最大连通域面积比 \(< 0.012\)（离散纸张纹理） & 确认为原题空白格，不参与数字识别\tabularnewline
+\textbf{\texttt{artifact}} & \texttt{True} & 仅 1 个连通域，前景占比 \(\le 0.04\)，高占比 \(\le 0.34\) 且宽占比 \(\le 0.40\)（孤立小污点） & 判定为非数字伪影并归为空白格\tabularnewline
+\textbf{\texttt{unknown}} & \texttt{False} & 不满足以上三类确信条件的边界/模糊/残缺前景（\texttt{blank\_\allowbreak{}confidence\ =\ 0.\allowbreak{}0}） & 显式保留未知状态，交由后续识别拒识或桌面端人工复核，不静默转空\tabularnewline
+\bottomrule
+\end{longtable}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\linewidth,height=0.78\textheight,keepaspectratio]{images/4-4.jpeg}
+\refstepcounter{figure}\label{fig:4-4}
+% 原图已包含编号与图注：10×10 网格检测、防过裁剪切分与单格四态分析流程框图
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\fbox{\parbox[c][3.5cm][c]{0.86\linewidth}{\centering 图片待补绘}}
+\caption{网格叠加、显式去线与单元格状态分布实景图}\label{fig:4-5}
+\end{figure}
+
+\subsection{图像模糊质量评估}\label{ux56feux50cfux6a21ux7ccaux8d28ux91cfux8bc4ux4f30}
+
+在自然拍摄中，对焦偏移或手持抖动会显著改变数字笔画的边缘锐度与二值化形态：清晰图像下传统模板匹配精度极高，而模糊图像下二值笔画粘连、模板相关系数急剧下降，需要更依赖具备抗模糊训练特征的双通道 CNN。为此，\texttt{image\_\allowbreak{}processing/\allowbreak{}preprocessing.\allowbreak{}py} 构建了定量的\textbf{图像模糊质量评估机制}，将评估结果持久化写入 \texttt{quality\_\allowbreak{}metrics.\allowbreak{}json}，并向上下游双向驱动参数自适应切换。
+
+\subsubsection{清晰度定量指标与三级划分}\label{ux6e05ux6670ux5ea6ux5b9aux91cfux6307ux6807ux4e0eux4e09ux7ea7ux5212ux5206}
+
+系统以灰度图像的 \textbf{Laplacian 方差}作为主清晰度指标：
+
+\[
+V_L = \mathrm{Var}!\left(\nabla^2 I_{\text{gray}}\right)
+\]
+
+Laplacian 算子对图像二阶导数（边缘与笔画突变处）高度敏感：聚焦清晰时边缘陡峭、响应方差大；失焦模糊时高频分量衰减、响应方差显著降低。同时，系统辅助计算 \textbf{Tenengrad 梯度能量}（\(3\times 3\) Sobel 算子梯度幅值平方 \(G_x^2 + G_y^2\) 的均值）及灰度标准差，用于实验对比与诊断留存。依据 \texttt{PreprocessingConfig} 的工程阈值，图像被划分为三个清晰度等级（表 4-3）。
+
+\begin{longtable}[]{@{}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}p{0.130\linewidth}@{}}
+\caption{图像清晰度分级与处理策略}\tabularnewline
+\toprule
+清晰度等级 & Laplacian 方差 \(V_L\) 区间 & 前端高斯滤波核 & 单格二值策略触发 & 下游 \texttt{fusion} 识别权重（模板 / CNN） & 拒识置信度阈值\tabularnewline
+\midrule
+\endfirsthead
+\toprule
+清晰度等级 & Laplacian 方差 \(V_L\) 区间 & 前端高斯滤波核 & 单格二值策略触发 & 下游 \texttt{fusion} 识别权重（模板 / CNN） & 拒识置信度阈值\tabularnewline
+\midrule
+\endhead
+\textbf{清晰（\texttt{sharp}）} & \(V_L \ge 60.0\) & \(5\times 5\)（充分抑制纸纹噪点） & 优先默认 \texttt{adaptive}（单格 \(V_L \ge 25.0\)） & \texttt{0.\allowbreak{}60\ /\allowbreak{}\ 0.\allowbreak{}40}（发挥模板高精度优势） & \texttt{0.\allowbreak{}65}\tabularnewline
+\textbf{轻度模糊（\texttt{mild\_\allowbreak{}blur}）} & \(15.0 \le V_L < 60.0\) & 自动收缩为 \(3\times 3\)（避免二次抹平弱边） & 单格 \(V_L < 25.0\) 时激活 6 路增强二值择优 & \texttt{0.\allowbreak{}30\ /\allowbreak{}\ 0.\allowbreak{}70}（向双通道 CNN 倾斜） & \texttt{0.\allowbreak{}65}\tabularnewline
+\textbf{严重模糊（\texttt{severe\_\allowbreak{}blur}）} & \(V_L < 15.0\) & 自动收缩为 \(3\times 3\) & 激活 6 路增强二值择优（含锐化/黑帽/CLAHE） & \texttt{0.\allowbreak{}40\ /\allowbreak{}\ 0.\allowbreak{}60}（CNN 主导并保留模板几何约束） & 候选差距合格时放宽至 \texttt{0.\allowbreak{}60}\tabularnewline
+\bottomrule
+\end{longtable}
+
+\subsubsection{质量评估驱动的跨阶段闭环协同}\label{ux8d28ux91cfux8bc4ux4f30ux9a71ux52a8ux7684ux8de8ux9636ux6bb5ux95edux73afux534fux540c}
+
+由表 4-3 可见，模糊质量评估并非孤立的监控指标，而是贯穿整条流水线的控制信号：
+
+\begin{enumerate}
+\def\labelenumi{\arabic{enumi}.}
+\tightlist
+\item
+  \textbf{预处理级联保护}：在 \texttt{mild\_\allowbreak{}blur} 与 \texttt{severe\_\allowbreak{}blur} 条件下主动缩小高斯核尺寸，防止常规 \(5\times 5\) 平滑造成本就微弱的网格线与数字轮廓进一步坍塌；
+\item
+  \textbf{局部二值化降级补偿}：结合单格级 Laplacian 阈值（\texttt{25.\allowbreak{}0}），对清晰格保持轻量快速路径，对模糊格自动启用非锐化掩膜（\texttt{unsharp\_\allowbreak{}adaptive}）、局部对比度增强（\texttt{clahe\_\allowbreak{}adaptive} / \texttt{clahe\_\allowbreak{}otsu}）与黑帽变换（\texttt{blackhat\_\allowbreak{}otsu}）择优恢复笔画；
+\item
+  \textbf{识别融合权重与拒识门限动态调度}：直接驱动第 5 章 \texttt{fusion\_\allowbreak{}recognizer.\allowbreak{}py} 的逐格加权融合比例与置信度门限，在清晰样本上维持极高准确率的同时，显著提升模糊子集下的召回率与系统整体稳定性。
+\end{enumerate}

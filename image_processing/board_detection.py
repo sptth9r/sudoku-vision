@@ -1,4 +1,4 @@
-"""Contour-based Sudoku board detection with internal-grid validation."""
+"""基于轮廓并结合内部网格验证的数独棋盘检测。"""
 
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class _Candidate:
 
 @dataclass
 class _DetectedLine:
-    """One normalized infinite line backed by Hough segment evidence."""
+    """由霍夫线段证据支持的一条归一化无限直线。"""
 
     equation: np.ndarray
     position: float
@@ -250,8 +250,8 @@ def _collect_candidates(
             seen.add(key)
             collected.append((corners, source, area))
 
-    # A tightly cropped board may have its outer contour clipped by the image.
-    # The bounds are only accepted later if a strong 10-by-10 grid validates it.
+    # 裁剪过紧的棋盘，其外轮廓可能被图像边缘截断。
+    # 只有后续检测到可靠的 10×10 网格，才接纳图像边界。
     bounds = np.array(
         [[0, 0], [width - 1, 0], [width - 1, height - 1], [0, height - 1]],
         dtype=np.float32,
@@ -335,9 +335,9 @@ def _boundary_pairs(
     minimum_strength: float,
     limit: int = 12,
 ) -> list[tuple[float, _DetectedLine, _DetectedLine]]:
-    # Short accidental alignments (digits, icons and double edges) create extra
-    # positional clusters. A true grid boundary normally accumulates evidence
-    # spanning most of the board width or height.
+    # 数字、图标和双边缘形成的偶然短线对齐会产生多余的
+    # 位置聚类。真实网格边界通常具有跨越棋盘大部分
+    # 宽度或高度的线条证据。
     lines = [line for line in lines if line.strength >= minimum_strength]
     pairs: list[tuple[float, _DetectedLine, _DetectedLine]] = []
     maximum_strength = max((line.strength for line in lines), default=1.0)
@@ -503,11 +503,11 @@ def detect_sudoku_board(
     config: BoardConfig | None = None,
     preprocessing_config: PreprocessingConfig | None = None,
 ) -> BoardDetection:
-    """Locate and score the four outer corners of a Sudoku board.
+    """定位数独棋盘的四个外角点并评分。
 
-    Geometry alone is insufficient: every accepted quadrilateral must also show
-    a Sudoku-like set of horizontal and vertical long-line groups after a small
-    provisional warp.
+    仅凭几何形状不足以确认棋盘：每个接纳的四边形在
+    低分辨率预校正后，还必须呈现类似数独网格的
+    水平与垂直长线组。
     """
     config = config or BoardConfig()
     preprocessing = preprocessing or preprocess_image(image, preprocessing_config)
@@ -545,9 +545,9 @@ def detect_sudoku_board(
     accepted = [candidate for candidate in candidates if _candidate_is_accepted(candidate, config)]
 
     hough_diagnostics: dict[str, Any] | None = None
-    # Image bounds are a last-resort proposal, not evidence that the Hough
-    # fallback can be skipped.  Otherwise a page containing a smaller Sudoku
-    # may be accepted as one oversized board (for example image99).
+    # 图像边界只是最后的候选方案，并不意味着可以跳过
+    # 霍夫备用检测。否则，包含较小数独棋盘的页面
+    # 可能被误判为超大棋盘，例如 image99。
     should_collect_hough = not accepted or all(
         candidate.source == "image_bounds" for candidate in accepted
     )
@@ -619,7 +619,7 @@ def detect_sudoku_board(
 
 
 def draw_board_candidates(image: np.ndarray, detection: BoardDetection) -> np.ndarray:
-    """Draw ranked candidates for debugging without mutating the input."""
+    """绘制候选排序以辅助调试，不修改输入图像。"""
     if image.ndim == 2:
         canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     elif image.shape[2] == 4:
@@ -645,7 +645,7 @@ def draw_board_candidates(image: np.ndarray, detection: BoardDetection) -> np.nd
 
 
 def draw_hough_lines(image: np.ndarray, detection: BoardDetection) -> np.ndarray:
-    """Visualize the long-line evidence used by the fallback detector."""
+    """可视化备用检测器使用的长直线证据。"""
     if image.ndim == 2:
         canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     elif image.shape[2] == 4:
@@ -661,7 +661,7 @@ def draw_hough_lines(image: np.ndarray, detection: BoardDetection) -> np.ndarray
 
 
 def draw_selected_board(image: np.ndarray, detection: BoardDetection) -> np.ndarray:
-    """Draw the selected ordered corners and their TL/TR/BR/BL identities."""
+    """绘制选中角点及其左上、右上、右下、左下标识。"""
     if image.ndim == 2:
         canvas = cv2.cvtColor(image, cv2.COLOR_GRAY2BGR)
     elif image.shape[2] == 4:

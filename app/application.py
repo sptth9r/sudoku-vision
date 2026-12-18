@@ -1,4 +1,4 @@
-"""Application bootstrap for the Sudoku Vision PyQt6 desktop client."""
+"""数独视觉 PyQt6 桌面应用的启动配置。"""
 
 from __future__ import annotations
 

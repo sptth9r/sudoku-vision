@@ -1,2 +1,2 @@
-"""Shared configuration, data models, and pipeline infrastructure."""
+"""共享配置、数据模型与管线基础设施。"""
 
